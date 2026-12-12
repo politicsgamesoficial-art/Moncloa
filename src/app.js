@@ -1,5 +1,5 @@
 import { METRICS, REFORMS } from './content.js';
-import { createGame, getDecision, decide, passReform, nextTerm, electionForecast, loadGame, growthImpact, getChartData, setInvestitureVote, resolveInvestiture } from './engine.js';
+import { nameGovernment, getDecision, decide, passReform, nextTerm, electionForecast, loadGame, growthImpact, getChartData, setInvestitureVote, resolveInvestiture } from './engine.js';
 import { allocateParliament, tallyInvestiture, ELECTION_REFERENCE, BUDGET_SECTORS } from './politics.js';
 import { mapSvg, LOCATIONS } from './geography.js';
 import { budgetChart, debtChart, hemicycle, governmentMap } from './charts.js';
@@ -19,7 +19,6 @@ let chartMetric = 'approval';
 let chartScope = 'current';
 let toastTimer;
 let state;
-let storageAvailable = true;
 let storageProtected = false;
 let pendingImport = null;
 let importGeneration = 0;
@@ -28,14 +27,15 @@ let oldSaved = null;
 try {
   saved = localStorage.getItem(STORAGE_KEY);
   oldSaved = localStorage.getItem(OLD_STORAGE_KEY);
-} catch { storageAvailable = false; }
+} catch { /* El navegador puede impedir el acceso al almacenamiento local. */ }
 const restored = loadGame(saved);
 const oldRestored = restored ? null : loadGame(oldSaved);
-state = restored || oldRestored || createGame();
+state = restored || oldRestored;
+let setupMode = !state ? 'new' : state.identity ? null : 'resume';
 storageProtected = (saved !== null && !restored) || (!restored && !oldRestored && oldSaved !== null);
 if (storageProtected) warnStorage(oldRestored
-  ? 'El guardado v2 no es válido. Se ha recuperado la copia v1 sin modificar ninguno de los guardados locales. Puedes exportar la partida o importar una válida para jugar temporalmente.'
-  : 'Los datos guardados no son válidos. Se conservan intactos; puedes exportar esta partida temporal o importar una válida.');
+  ? 'El guardado principal no es válido. Se ha recuperado la copia anterior sin modificar los datos locales. Puedes exportarla o importar una partida válida.'
+  : 'El guardado local no es válido. Se conservará hasta que confirmes el inicio de una partida nueva o importes una válida.');
 
 function warnStorage(message) {
   $('#storage-warning').textContent = message;
@@ -49,11 +49,10 @@ function persist() {
   }
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    storageAvailable = true;
     $('#save-status').textContent = '✓ Guardado en este navegador';
+    $('#storage-warning').hidden = true;
     return true;
   } catch {
-    storageAvailable = false;
     warnStorage('El navegador no permite guardar la partida. Puedes jugar, pero perderás el progreso al cerrar o recargar esta página.');
     $('#save-status').textContent = 'Sin guardado · partida temporal';
     return false;
@@ -263,6 +262,7 @@ function renderParliament() {
   const forecast = electionForecast(state);
   const label = forecast.low >= 176 ? 'Mayoría probable' : forecast.high < 176 ? 'Requiere pactos' : 'Resultado abierto';
   const chamber = allocateParliament(state.ownSeats);
+  chamber.find(party => party.id === 'player').name = state.identity.partyName;
   const supports = state.election?.votes ? tallyInvestiture(chamber, state.election.votes).yes : state.stats.seats;
   $('#parliament-panel').innerHTML = `<div class="panel-heading"><h2>El arte de la mayoría</h2><span class="panel-kicker">CONGRESO</span></div>${hemicycle(chamber)}<p class="seat-count">${state.ownSeats} <span>/ 350 escaños propios</span></p><p class="parliament-label">${supports} apoyos ${state.status === 'playing' ? 'para reformas' : 'a la investidura'} · ${supports >= 176 ? 'Mayoría absoluta' : 'Gobierno en minoría: necesita acuerdos'}</p><ul class="party-legend">${chamber.map(party => `<li><span class="legend-dot" style="background:${party.color}"></span><span>${esc(party.name)}</span><strong>${party.seats}</strong></li>`).join('')}</ul><details class="parliament-explainer"><summary>¿Qué significa el apoyo político?</summary><p><strong>Escaños propios:</strong> los diputados de tu partido, siempre blancos. Cambian solo en elecciones.</p><p><strong>Apoyos parlamentarios:</strong> votos disponibles para reformas, incluidos socios y disciplina del partido. Las decisiones y los pactos los pueden aumentar o reducir sin cambiar la composición del Congreso. Este juego exige 176 apoyos para su agenda de reformas.</p><p><strong>Investidura:</strong> puedes formar gobierno sin 176 si consigues más síes que noes en segunda votación; abstenerse no implica apoyar todas tus reformas.</p><p><strong>Aprobación:</strong> respaldo de la población, no diputados. El pronóstico electoral no cambia la cámara actual.</p><p>Un punto = un diputado. Restos mayores: los ${350 - state.ownSeats} escaños ajenos se reparten proporcionalmente a los resultados del <a href="${ELECTION_REFERENCE.url}" target="_blank" rel="noopener noreferrer">${ELECTION_REFERENCE.date} (RTVE / Interior)</a>. La cámara es ficticia.</p></details><div class="forecast"><div>Si hoy hubiera elecciones<strong>${forecast.low}–${forecast.high} escaños propios</strong></div><span class="forecast-badge">${label}</span></div>`;
 }
@@ -297,6 +297,7 @@ function renderHistory() {
 function renderAll() {
   const date = period(state.elapsed);
   $('#header-term').textContent = `LEGISLATURA ${String(state.term).padStart(2, '0')}`;
+  $('#government-identity').textContent = `Presidencia: ${state.identity.presidentName} · Partido: ${state.identity.partyName}`;
   $('#date-stamp').innerHTML = `<strong>${date.year}<span class="date-divider"></span>T${date.quarter}</strong><p>${state.status === 'playing' ? 'AÑO ' + (Math.floor(state.turn / 4) + 1) + ' DE MANDATO' : 'RESULTADO ELECTORAL'}</p>`;
   $('#sidebar-term').innerHTML = `<p class="eyebrow">EL RELOJ DE TU GOBIERNO</p><strong>Legislatura ${String(state.term).padStart(2, '0')}</strong><div class="term-progress" role="progressbar" aria-label="Progreso de la legislatura" aria-valuenow="${state.turn}" aria-valuemin="0" aria-valuemax="16"><span style="width:${state.turn / 16 * 100}%"></span></div><div class="term-meta"><span>${state.status === 'playing' ? `${16 - state.turn} trimestres para las urnas` : 'La ciudadanía ha decidido'}</span><span>${state.turn}/16</span></div>`;
   renderMetrics(); renderDecision(); renderCountryPanel(); renderChart(); renderParliament(); renderReforms(); renderCountryDetails(); renderHistory();
@@ -309,7 +310,28 @@ function renderAll() {
 function showView() {
   const route = location.hash.slice(1);
   const view = ['despacho', 'pais', 'balance'].includes(route) ? route : 'despacho';
-  document.querySelectorAll('.view').forEach(section => { section.hidden = section.id !== `view-${view}`; });
+  const configuring = setupMode !== null;
+  $('#government-setup').hidden = !configuring;
+  $('#new-button').hidden = configuring;
+  $('.main-nav').hidden = configuring;
+  $('.nav-caption').hidden = configuring;
+  $('#sidebar-term').hidden = configuring;
+  $('#save-button').textContent = state ? 'Guardar partida' : 'Importar partida';
+  $('#save-now').disabled = !state;
+  $('#export-save').disabled = !state;
+  if (configuring) {
+    const replacing = setupMode === 'new' && state !== null;
+    $('#header-term').textContent = 'IDENTIDAD DEL GOBIERNO';
+    $('#setup-title').textContent = setupMode === 'resume' ? 'Pon nombre a tu gobierno' : 'Forma tu gobierno';
+    $('#setup-description').textContent = setupMode === 'resume'
+      ? 'Esta partida aún no tiene nombres. Elígelos para continuar desde donde la dejaste.'
+      : replacing
+        ? 'Al confirmar, la partida actual se sustituirá por un gobierno nuevo.'
+        : 'Elige los nombres con los que entrarás en el despacho y en el Congreso. Puedes inventarlos.';
+    $('#setup-submit').textContent = setupMode === 'resume' ? 'Continuar partida' : 'Empezar partida';
+    $('#setup-cancel').hidden = !replacing;
+  }
+  document.querySelectorAll('.view').forEach(section => { section.hidden = configuring || section.id !== `view-${view}`; });
   document.querySelectorAll('[data-view]').forEach(link => {
     const active = link.dataset.view === view;
     link.classList.toggle('active', active);
@@ -325,6 +347,42 @@ function commitAction(nextState, message) {
   renderAll();
   toast(message);
 }
+
+function startNewGameSetup() {
+  setupMode = 'new';
+  $('#setup-form').reset();
+  $('#setup-error').textContent = '';
+  showView();
+  window.scrollTo({ top: 0 });
+  $('#party-name').focus();
+}
+
+$('#setup-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const starting = setupMode === 'new';
+  let named;
+  try {
+    named = nameGovernment(starting ? null : state, Object.fromEntries(new FormData(event.currentTarget)));
+  } catch (error) {
+    $('#setup-error').textContent = error.message;
+    return;
+  }
+  if (starting) {
+    storageProtected = false;
+    chartScope = 'current';
+  }
+  setupMode = null;
+  commitAction(named, starting ? 'Ya puedes tomar tu primera decisión.' : 'Puedes continuar tu mandato.');
+  location.hash = 'despacho';
+  showView();
+  $('#decision-title').focus();
+});
+
+$('#setup-cancel').addEventListener('click', () => {
+  setupMode = null;
+  showView();
+  $('#new-button').focus();
+});
 
 $('#save-button').addEventListener('click', () => $('#save-dialog').showModal());
 $('#save-now').addEventListener('click', () => {
@@ -366,10 +424,14 @@ $('#confirm-import').addEventListener('click', () => {
   $('#import-save').value = '';
   $('#confirm-import').disabled = true;
   $('#import-message').textContent = '';
+  setupMode = state.identity ? null : 'resume';
+  $('#setup-form').reset();
+  $('#setup-error').textContent = '';
   const savedImported = persist();
-  if (savedImported) $('#storage-warning').hidden = true;
-  renderAll();
+  if (!setupMode) renderAll();
+  showView();
   $('#save-dialog').close();
+  if (setupMode) $('#party-name').focus();
   toast(savedImported ? 'Partida importada y guardada.' : 'Partida importada solo en memoria; no se ha podido guardar.');
 });
 $('#save-dialog').addEventListener('close', () => {
@@ -403,14 +465,7 @@ document.addEventListener('change', event => {
   );
 });
 $('#help-button').addEventListener('click', () => $('#help-dialog').showModal());
-$('#new-button').addEventListener('click', () => $('#reset-dialog').showModal());
-$('#confirm-reset').addEventListener('click', () => {
-  $('#reset-dialog').close();
-  storageProtected = false;
-  commitAction(createGame(), 'Nuevo mandato. El futuro vuelve a estar en tus manos.');
-  location.hash = 'despacho';
-  showView();
-});
+$('#new-button').addEventListener('click', startNewGameSetup);
 
 $('#main').addEventListener('click', event => {
   const button = event.target.closest('button');
@@ -443,11 +498,11 @@ $('#main').addEventListener('click', event => {
     commitAction(nextTerm(state), 'Nuevo gobierno formado. Las consecuencias de tu mandato siguen contigo.');
     $('#decision-title').focus({ preventScroll: true });
   } else if (button.dataset.action === 'restart') {
-    $('#reset-dialog').showModal();
+    startNewGameSetup();
   }
 });
 window.addEventListener('hashchange', () => { showView(); window.scrollTo({ top: 0 }); });
-renderAll();
+if (!setupMode) renderAll();
 showView();
-persist();
-if (!storageAvailable) $('#save-status').textContent = 'Sin guardado · partida temporal';
+if (state) persist();
+else $('#save-status').textContent = storageProtected ? 'Guardado protegido' : 'Sin partida iniciada';

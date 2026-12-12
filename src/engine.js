@@ -145,6 +145,21 @@ export function createGame(seed = Date.now()) {
   };
 }
 
+function validGovernmentName(name) {
+  return typeof name === 'string' && name.length > 0 && name.length <= 60 &&
+    name === name.trim() && !/\p{Cc}/u.test(name);
+}
+
+export function nameGovernment(state, { partyName, presidentName }) {
+  const identity = {
+    partyName: typeof partyName === 'string' ? partyName.trim() : partyName,
+    presidentName: typeof presidentName === 'string' ? presidentName.trim() : presidentName,
+  };
+  if (!validGovernmentName(identity.partyName)) throw new Error('Escribe un nombre de partido válido (de 1 a 60 caracteres).');
+  if (!validGovernmentName(identity.presidentName)) throw new Error('Escribe un nombre válido para la presidencia (de 1 a 60 caracteres).');
+  return { ...(state ?? createGame()), identity };
+}
+
 export function getDecision(state) {
   return state.status === 'playing' ? decisionById.get(state.deck[state.turn]) : null;
 }
@@ -395,6 +410,8 @@ export function loadGame(raw) {
   let state;
   try { state = JSON.parse(raw); } catch { return null; }
   if (!record(state) || ![1, 2, 3].includes(state.version) || !int(state.seed) || state.seed > 4294967295 || state.seed === 0 || !int(state.term) || state.term < 1 || !int(state.turn) || state.turn > TERMS || !int(state.elapsed) || state.elapsed !== (state.term - 1) * TERMS + state.turn || !validStats(state.stats)) return null;
+  if (state.identity !== undefined && (!record(state.identity) || !validGovernmentName(state.identity.partyName) ||
+      !validGovernmentName(state.identity.presidentName))) return null;
   if (!Array.isArray(state.deck) || state.deck.length !== TERMS || new Set(state.deck).size !== TERMS || !state.deck.every(id => decisionById.has(id))) return null;
   if (!Array.isArray(state.reforms) || !state.reforms.every(id => reformById.has(id)) || new Set(state.reforms).size !== state.reforms.length || typeof state.reformUsed !== 'boolean') return null;
   if (!Array.isArray(state.quarterNotes) || !state.quarterNotes.every(text)) return null;

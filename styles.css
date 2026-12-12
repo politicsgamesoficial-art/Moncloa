@@ -34,4 +34,15 @@ dialog{background:var(--panel);color:var(--text);border:1px solid #46515a;border
 @media(max-width:1050px){.budget-layout{grid-template-columns:1fr}.budget-chart{max-width:155px}.budget-table{font-size:12px}}
 @media(max-width:720px){.finance-grid{grid-template-columns:1fr}.budget-layout{grid-template-columns:minmax(100px,.8fr) minmax(0,1.3fr)}.country-panel .map-wrapper{grid-column:1/-1;grid-row:auto;width:100%;min-height:0;margin:10px 0}.country-panel .map-wrapper .spain-map{max-height:340px}.country-panel .map-note{grid-column:1/-1;grid-row:auto}.country-panel .country-link{grid-column:1/-1}.ideology-history{grid-template-columns:1fr}.budget-table{font-size:11px}.investiture-parties label{align-items:flex-start}}
 @media(max-width:420px){.budget-layout{grid-template-columns:1fr}.budget-chart{max-width:150px}.investiture-parties label{flex-direction:column}.investiture-parties select{max-width:100%;width:100%}}
+.setup-screen{display:grid;place-items:center;min-height: min(620px,72vh);padding:24px 0}
+.setup-card{width:min(100%,520px);padding:clamp(20px,5vw,36px);border-top:2px solid var(--yellow)}
+.setup-card h1{font-family:Georgia,serif;font-size:clamp(30px,5vw,46px);line-height:1.15;font-weight:400;margin:12px 0}
+#setup-description{color:var(--muted);max-width:42ch}
+.setup-form{display:grid;gap:8px;margin-top:22px}
+.setup-form label{margin-top:8px;font-weight:600}
+.setup-form input{width:100%;padding:11px 12px;border:1px solid var(--border);border-radius:6px;background:var(--panel-soft);color:var(--text);font:inherit}
+.setup-form input:focus-visible{outline:2px solid var(--yellow);outline-offset:2px}
+#setup-error{color:#f3a295}#setup-error:empty{margin:0}
+.setup-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px}
+.government-identity{color:var(--yellow);font-size:12px;margin-top:8px;overflow-wrap:anywhere}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}

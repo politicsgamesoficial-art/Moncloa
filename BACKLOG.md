@@ -76,6 +76,19 @@
 - Partidas v1/v2, estados nuevos, importación corrupta y proyectos con ubicación no válida.
 - Tras el último cambio: `npm run check` y los archivos de pruebas afectados; abrir la aplicación en navegador para escritorio y móvil, firmar una medida, consultar los gráficos, el mapa y la investidura.
 
+## Identidad de la partida
+
+- [x] Pedir el nombre del partido ficticio y el nombre del presidente o presidenta antes del primer turno de cada partida.
+- [x] Mostrar ambos nombres en el despacho y el partido en el Congreso, sin cambiar el color blanco ni su cuota de escaños.
+- [x] Conservar los nombres al guardar, importar y cambiar de legislatura. Pedirlos al recuperar una partida antigua que no los tenga, sin reiniciarla.
+
+## Pendiente — cuentas y ranking
+
+- [ ] Configurar **Supabase** cuando se vaya a desplegar la base de datos. El juego seguirá en GitHub Pages; no publicar credenciales privadas en el repositorio.
+- [ ] Implementar inicio y cierre de sesión **con Google**, sin otros proveedores.
+- [ ] Mantener **jugar como invitado** sin cuenta y excluir esas partidas del ranking. Las partidas locales o importadas no se convierten en competitivas.
+- [ ] Mostrar un **ranking global**, con el mejor resultado de cada jugador, ordenado por trimestres consecutivos en el poder, no por tiempo real. Validar las partidas competitivas en el servidor antes de registrar resultados.
+
 ## Estado de verificación
 
 Comprobado: `npm run check` y 39 pruebas automáticas aprobadas. Verificación visual en escritorio y móvil; investidura por mayoría simple, continuidad del legado, obras terminadas en el mapa e importación confirmada de una partida válida tras detectar un guardado corrupto.

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createGame, getDecision, decide, passReform, nextTerm, electionForecast, loadGame, growthImpact, getChartData, debtProjection, setInvestitureVote, resolveInvestiture } from '../src/engine.js';
+import { createGame, nameGovernment, getDecision, decide, passReform, nextTerm, electionForecast, loadGame, growthImpact, getChartData, debtProjection, setInvestitureVote, resolveInvestiture } from '../src/engine.js';
 import { allocateParliament, tallyInvestiture } from '../src/politics.js';
 import { METRICS, REFORMS, DECISIONS } from '../src/content.js';
 
@@ -131,6 +131,45 @@ test('el guardado conserva efectos pendientes, reformas y decisiones sin volver 
   assert.deepEqual(restored, game);
   const option = getDecision(game).options[1].id;
   assert.deepEqual(decide(restored, option), decide(game, option));
+});
+
+test('guarda los dos nombres elegidos y los conserva al ganar otra legislatura', () => {
+  const identity = { partyName: 'Unión del Río', presidentName: 'Inés O’Connor' };
+  let game = nameGovernment(boost(createGame(33), 95), {
+    partyName: `  ${identity.partyName} `,
+    presidentName: ` ${identity.presidentName}  `,
+  });
+  assert.deepEqual(game.identity, identity);
+  while (game.status === 'playing') game = decide(game, getDecision(game).options[1].id);
+  const resumed = loadGame(JSON.stringify(nextTerm(game)));
+  assert.deepEqual(resumed.identity, identity);
+  assert.equal(resumed.term, 2);
+});
+
+test('completar los nombres de un guardado antiguo no reinicia ni adelanta la partida', () => {
+  const raw = readFileSync(new URL('./fixtures/v1-game.json', import.meta.url), 'utf8');
+  const previous = loadGame(raw);
+  assert.equal(previous.identity, undefined);
+  const identity = { partyName: 'Coalición del Valle', presidentName: 'Álex Ruiz' };
+  const named = nameGovernment(previous, identity);
+  assert.deepEqual(named, { ...previous, identity });
+  assert.equal(previous.identity, undefined);
+  assert.deepEqual(loadGame(JSON.stringify(named)), named);
+});
+
+test('ambos nombres son obligatorios y no se aceptan nombres inválidos al importar', () => {
+  const game = createGame(33);
+  for (const identity of [
+    { partyName: '  ', presidentName: 'Álex' },
+    { partyName: 'Verdes', presidentName: '' },
+    { partyName: 'a'.repeat(61), presidentName: 'Álex' },
+    { partyName: 'Verdes', presidentName: 'Álex\nRuiz' },
+    { partyName: 'Verdes', presidentName: 123 },
+  ]) {
+    assert.throws(() => nameGovernment(game, identity), /nombre/i);
+    assert.equal(loadGame(JSON.stringify({ ...game, identity })), null);
+  }
+  assert.equal(loadGame(JSON.stringify({ ...game, identity: null })), null);
 });
 
 test('descarta guardados corruptos, versiones desconocidas y estados truncados o fuera de rango', () => {
