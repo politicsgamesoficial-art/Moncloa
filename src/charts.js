@@ -1,9 +1,56 @@
 import { BUDGET_SECTORS, governmentProfile } from './politics.js';
-import { debtProjection } from './engine.js';
+import { debtProjection, getChartData } from './engine.js';
+import { METRICS } from './content.js';
 
 const fmt = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 });
 const number = value => fmt.format(value);
 const esc = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+
+export function historicalChart(state, key, scope) {
+  const { points, start, end, label } = getChartData(state, key, scope);
+  const metric = METRICS[key];
+  const name = esc(metric.label);
+  const unit = esc(metric.unit);
+  let min = points[0].stats[key];
+  let max = min;
+  for (const { stats } of points) {
+    min = Math.min(min, stats[key]);
+    max = Math.max(max, stats[key]);
+  }
+  const pad = key === 'seats' ? 1 : .5;
+  min = Math.max(metric.min, min - pad);
+  max = Math.min(metric.max, max + pad);
+  const x = turn => start === end ? 241 : 48 + (turn - start) / (end - start) * 386;
+  const y = value => 113 - (value - min) / (max - min) * 96;
+  const mid = (min + max) / 2;
+  const ticks = new Set([min, key === 'seats' ? Math.round(mid) : mid, max]);
+  let grid = '';
+  for (const value of ticks) {
+    const py = y(value).toFixed(1);
+    grid += `<line class="chart-grid" x1="48" x2="434" y1="${py}" y2="${py}"/><text class="chart-axis" x="42" y="${py}" dy=".35em" text-anchor="end">${number(value)}</text>`;
+  }
+  let separators = '';
+  for (let turn = start + 16; turn < end; turn += 16) {
+    const px = x(turn).toFixed(1);
+    separators += `<line class="chart-divider" x1="${px}" x2="${px}" y1="17" y2="113"/><text class="chart-axis" x="${px}" y="14" text-anchor="middle">L${turn / 16 + 1}</text>`;
+  }
+  let line = '', dots = '', rows = '';
+  for (const { turn, stats } of points) {
+    const px = x(turn).toFixed(1);
+    const py = y(stats[key]).toFixed(1);
+    const value = number(stats[key]);
+    line += `${line ? 'L' : 'M'}${px},${py}`;
+    dots += `<circle cx="${px}" cy="${py}" r="3" fill="var(--green)"><title>Trimestre ${turn}: ${value} ${unit}</title></circle>`;
+    rows += `<tr><td>${turn}</td><td>${value}</td></tr>`;
+  }
+  const axis = start === end
+    ? `<text class="chart-axis" x="${x(start)}" y="139" text-anchor="middle">TRIMESTRE ${start}</text>`
+    : `<text class="chart-axis" x="48" y="139">TRIMESTRE ${start}</text><text class="chart-axis" x="434" y="139" text-anchor="end">TRIMESTRE ${end}</text>`;
+  const period = start === end ? `trimestre ${start}` : `trimestres ${start} a ${end}`;
+  return `<p class="chart-description">${esc(label)} · ${unit} · datos de tu partida</p>
+    <svg class="trend-chart" viewBox="0 0 460 150" role="img" aria-label="${name} (${unit}), ${period}">${grid}${separators}${points.length > 1 ? `<path d="${line}" fill="none" stroke="var(--green)" stroke-width="2"/>` : ''}${dots}${axis}</svg>
+    <details class="historical-data"><summary>Ver datos del gráfico</summary><table><thead><tr><th scope="col">Trimestre</th><th scope="col">${name} (${unit})</th></tr></thead><tbody>${rows}</tbody></table></details>`;
+}
 
 export function budgetChart(state) {
   let offset = 0;

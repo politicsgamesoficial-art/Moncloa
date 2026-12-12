@@ -12,7 +12,6 @@ const GROUPS = {
   middle: { weight: .5, income: 2200, security: 62, participation: 1, exposure: 1.2 },
   high: { weight: .15, income: 5200, security: 85, participation: 1.4, exposure: .4 },
 };
-const SERIES = new Set(['approval', 'growth', 'unemployment', 'debt']);
 const STAGES = ['policy', 'delayed', 'economy', 'event', 'society'];
 
 function random(seed) {
@@ -289,7 +288,14 @@ export function resolveInvestiture(state) {
 export function nextTerm(state) {
   if (state.status !== 'won') throw new Error('Necesitas ganar la reelección para continuar.');
   const { deck, seed } = makeDeck(state.seed, false, state.history, state.elapsed);
-  return { ...state, seed, deck, stats: { ...state.stats, seats: state.election.investiture?.yes ?? state.election.seats }, term: state.term + 1, turn: 0, status: 'playing', election: null, reformUsed: false, quarterNotes: [] };
+  const stats = { ...state.stats, seats: state.election.investiture?.yes ?? state.election.seats };
+  const last = state.timeline.at(-1);
+  let timeline = state.timeline;
+  if (last.stats.seats !== stats.seats) {
+    timeline = timeline.slice();
+    timeline[timeline.length - 1] = { ...last, stats };
+  }
+  return { ...state, seed, deck, stats, timeline, term: state.term + 1, turn: 0, status: 'playing', election: null, reformUsed: false, quarterNotes: [] };
 }
 
 export function debtProjection(state) {
@@ -309,7 +315,7 @@ export function debtProjection(state) {
 }
 
 export function getChartData(state, metric, scope = 'current') {
-  if (!SERIES.has(metric)) throw new Error('Indicador histórico desconocido.');
+  if (!Object.hasOwn(METRICS, metric)) throw new Error('Indicador histórico desconocido.');
   let start = 0;
   let label = 'Toda la historia';
   if (scope === 'current') {
@@ -321,7 +327,13 @@ export function getChartData(state, metric, scope = 'current') {
     start = Math.max(0, state.term - count) * TERMS;
     label = `Últimas ${Math.min(count, state.term)} legislaturas`;
   }
-  return { start, end: state.elapsed, label, points: state.timeline.filter(point => point.turn >= start) };
+  const points = state.timeline.slice(start);
+  const last = points.at(-1);
+  // Los guardados anteriores no registraban los nuevos apoyos hasta el primer turno.
+  if (metric === 'seats' && state.term > 1 && state.turn === 0 && last.stats.seats !== state.stats.seats) {
+    points[points.length - 1] = { ...last, stats: { ...last.stats, seats: state.stats.seats } };
+  }
+  return { start, end: state.elapsed, label, points };
 }
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);

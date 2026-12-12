@@ -330,7 +330,7 @@ test('las gráficas respetan la legislatura actual y las últimas dos, tres o to
     game = boost(nextTerm(game), 95);
   }
   assert.equal(game.term, 4);
-  for (const metric of ['approval', 'growth', 'unemployment', 'debt']) {
+  for (const metric of Object.keys(METRICS)) {
     for (const [scope, start, count] of [['current', 48, 1], [2, 32, 17], ['3', 16, 33], ['all', 0, 49]]) {
       const series = getChartData(game, metric, scope);
       assert.equal(series.start, start);
@@ -343,6 +343,7 @@ test('las gráficas respetan la legislatura actual y las últimas dos, tres o to
   const first = createGame(2);
   assert.equal(getChartData(first, 'debt', 3).start, 0);
   assert.equal(getChartData(first, 'debt', 'all').points.length, 1);
+  assert.throws(() => getChartData(first, 'toString'), /Indicador histórico desconocido/);
 });
 
 test('la proyección de deuda aplica la economía y los proyectos sin avanzar la partida', () => {
@@ -399,6 +400,11 @@ test('la cámara propia no cambia por pactos y la investidura permite un gobiern
   assert.equal(next.stats.seats, won.election.seats);
   assert.equal(next.ownSeats, won.election.seats);
   assert.throws(() => passReform(next, 'research'), /mayoría/i);
+  const continued = decide(next, getDecision(next).options[1].id);
+  assert.equal(getChartData(continued, 'seats').points[0].stats.seats, won.election.seats);
+  assert.equal(won.timeline.at(-1).stats.seats, won.stats.seats);
+  const legacy = loadGame(JSON.stringify({ ...next, timeline: won.timeline }));
+  assert.equal(getChartData(legacy, 'seats').points[0].stats.seats, won.election.seats);
 });
 
 test('las preguntas de 12 y 16 años no reaparecen antes y sí vuelven al vencer el plazo', () => {

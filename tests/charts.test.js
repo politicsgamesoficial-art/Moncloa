@@ -1,8 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame } from '../src/engine.js';
+import { createGame, decide } from '../src/engine.js';
 import { allocateParliament } from '../src/politics.js';
-import { hemicycle, debtChart, governmentMap } from '../src/charts.js';
+import { hemicycle, debtChart, governmentMap, historicalChart } from '../src/charts.js';
+
+test('cada histórico presenta las muestras y unidades de la cifra elegida', () => {
+  const game = decide(createGame(42), 'housing-public');
+  const cohesion = historicalChart(game, 'cohesion', 'all');
+  assert.match(cohesion, /Cohesión social \(\/100\)/);
+  assert.match(cohesion, /<tr><td>0<\/td><td>55<\/td><\/tr><tr><td>1<\/td><td>58<\/td><\/tr>/);
+  const support = historicalChart(game, 'seats', 'all');
+  assert.match(support, /Apoyo parlamentario \(escaños\)/);
+  assert.match(support, /<tr><td>0<\/td><td>178<\/td><\/tr><tr><td>1<\/td><td>176<\/td><\/tr>/);
+});
+
+test('la gráfica de una partida nueva muestra solo el valor inicial', () => {
+  const chart = historicalChart(createGame(42), 'services', 'all');
+  assert.equal((chart.match(/<circle /g) || []).length, 1);
+  assert.equal((chart.match(/>TRIMESTRE 0</g) || []).length, 1);
+  assert.match(chart, /<tr><td>0<\/td><td>58<\/td><\/tr>/);
+  assert.doesNotMatch(chart, /NaN|undefined/);
+});
 
 test('el hemiciclo dibuja un punto por diputado con la cuota blanca exacta', () => {
   for (const own of [0, 1, 175, 176, 349, 350]) {

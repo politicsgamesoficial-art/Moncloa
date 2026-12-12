@@ -1,8 +1,8 @@
 import { METRICS, REFORMS } from './content.js';
-import { nameGovernment, getDecision, decide, passReform, nextTerm, electionForecast, loadGame, growthImpact, getChartData, setInvestitureVote, resolveInvestiture } from './engine.js';
+import { nameGovernment, getDecision, decide, passReform, nextTerm, electionForecast, loadGame, growthImpact, setInvestitureVote, resolveInvestiture } from './engine.js';
 import { allocateParliament, tallyInvestiture, ELECTION_REFERENCE, BUDGET_SECTORS, PARTY_LOGOS } from './politics.js';
 import { mapSvg, LOCATIONS } from './geography.js';
-import { budgetChart, debtChart, hemicycle, governmentMap } from './charts.js';
+import { budgetChart, debtChart, hemicycle, governmentMap, historicalChart } from './charts.js';
 
 const $ = selector => document.querySelector(selector);
 const STORAGE_KEY = 'la-moncloa-game-v2';
@@ -201,9 +201,14 @@ function metricExplanation(key) {
 }
 
 function openMetric(key) {
+  const dialog = $('#metric-dialog');
   $('#metric-title').textContent = METRICS[key].label;
-  $('#metric-detail').innerHTML = metricExplanation(key) + (key === 'growth' ? gdpProjection() : '');
-  $('#metric-dialog').showModal();
+  $('#metric-detail').innerHTML = `${metricExplanation(key)}
+    <section class="metric-history" aria-labelledby="metric-history-title">
+      <h3 id="metric-history-title">Evolución histórica</h3>${historicalChart(state, key, 'all')}
+    </section>${key === 'growth' ? gdpProjection() : ''}`;
+  dialog.showModal();
+  dialog.scrollTop = 0;
 }
 
 function renderMetrics() {
@@ -246,16 +251,7 @@ function renderCountryPanel() {
 }
 
 function renderChart() {
-  const { points, start, end, label } = getChartData(state, chartMetric, chartScope);
-  const values = points.map(item => item.stats[chartMetric]);
-  const min = Math.min(...values) - 0.5;
-  const max = Math.max(...values) + 0.5;
-  const x = turn => 40 + (turn - start) / Math.max(end - start, 1) * 470;
-  const y = value => 112 - (value - min) / (max - min) * 96;
-  const path = points.map((point, index) => `${index ? 'L' : 'M'}${x(point.turn).toFixed(1)},${y(point.stats[chartMetric]).toFixed(1)}`).join(' ');
-  const separators = Array.from({ length: Math.floor(end / 16) - Math.floor(start / 16) }, (_, index) => (Math.floor(start / 16) + index + 1) * 16).map(turn => `<line x1="${x(turn)}" y1="16" x2="${x(turn)}" y2="112" stroke="#71838f" stroke-dasharray="3 4"/><text class="chart-axis" x="${x(turn) + 2}" y="25">L${turn / 16 + 1}</text>`).join('');
-  const grid = [min, (min + max) / 2, max].map(value => `<line x1="40" y1="${y(value)}" x2="510" y2="${y(value)}" stroke="#2b3741" stroke-dasharray="3 5"/><text class="chart-axis" x="35" y="${y(value) + 3}" text-anchor="end">${number(value)}</text>`).join('');
-  $('#trend-panel').innerHTML = `<div class="panel-heading"><h2>La huella de tus decisiones</h2><div class="chart-tabs" role="group" aria-label="Indicador del gráfico">${mainMetrics.map(key => `<button class="chart-tab ${chartMetric === key ? 'active' : ''}" data-chart="${key}" aria-pressed="${chartMetric === key}">${esc(METRICS[key].label)}</button>`).join('')}</div></div><label class="chart-scope-label" for="chart-scope">Periodo</label> <select id="chart-scope"><option value="current" ${chartScope === 'current' ? 'selected' : ''}>Legislatura actual</option>${Array.from({ length: Math.max(0, state.term - 1) }, (_, index) => index + 2).map(n => `<option value="${n}" ${chartScope === String(n) ? 'selected' : ''}>Últimas ${n} legislaturas</option>`).join('')}<option value="all" ${chartScope === 'all' ? 'selected' : ''}>Todo el historial</option></select><p class="chart-description">${esc(label)} · ${esc(METRICS[chartMetric].unit)} · datos reales de tu partida</p>${metricExplanation(chartMetric)}<svg class="trend-chart" viewBox="0 0 540 140" role="img" aria-label="${esc(METRICS[chartMetric].label)}, del trimestre ${start} al ${end}">${grid}${separators}${points.length > 1 ? `<path d="${path}" fill="none" stroke="#87bfa7" stroke-width="2"/>` : ''}${points.map(point => `<circle cx="${x(point.turn)}" cy="${y(point.stats[chartMetric])}" r="3" fill="#87bfa7"/>`).join('')}<text class="chart-axis" x="40" y="134">TRIMESTRE ${start}</text><text class="chart-axis" x="510" y="134" text-anchor="end">TRIMESTRE ${end}</text></svg><details><summary>Ver datos del gráfico</summary><table><thead><tr><th>Trimestre</th><th>${esc(METRICS[chartMetric].label)} (${esc(METRICS[chartMetric].unit)})</th></tr></thead><tbody>${points.map(point => `<tr><td>${point.turn}</td><td>${number(point.stats[chartMetric])}</td></tr>`).join('')}</tbody></table></details>`;
+  $('#trend-panel').innerHTML = `<div class="panel-heading"><h2>La huella de tus decisiones</h2><div class="chart-tabs" role="group" aria-label="Indicador del gráfico">${mainMetrics.map(key => `<button class="chart-tab ${chartMetric === key ? 'active' : ''}" data-chart="${key}" aria-pressed="${chartMetric === key}">${esc(METRICS[key].label)}</button>`).join('')}</div></div><label class="chart-scope-label" for="chart-scope">Periodo</label> <select id="chart-scope"><option value="current" ${chartScope === 'current' ? 'selected' : ''}>Legislatura actual</option>${Array.from({ length: Math.max(0, state.term - 1) }, (_, index) => index + 2).map(n => `<option value="${n}" ${chartScope === String(n) ? 'selected' : ''}>Últimas ${n} legislaturas</option>`).join('')}<option value="all" ${chartScope === 'all' ? 'selected' : ''}>Todo el historial</option></select>${metricExplanation(chartMetric)}${historicalChart(state, chartMetric, chartScope)}`;
 }
 
 function partyEmblem(logo) {
@@ -293,7 +289,7 @@ function renderReforms() {
 function renderCountryDetails() {
   $('#country-details').innerHTML = Object.entries(METRICS).map(([key, metric]) => {
     const delta = Math.round((state.stats[key] - metric.start) * 10) / 10;
-    return `<article class="detail-card"><h2>${esc(metric.label)}</h2><div class="detail-value">${key === 'growth' ? signed(state.stats[key]) : number(state.stats[key])} <small>${esc(metric.unit)}</small></div><p>${esc(metric.description)}</p><span class="delta ${tone(key, delta)}">${signed(delta)} ${['growth', 'unemployment', 'debt'].includes(key) ? 'pp' : key === 'seats' ? 'escaños' : 'puntos'} desde que llegaste al Gobierno</span></article>`;
+    return `<article class="detail-card"><h2><button type="button" class="detail-trigger" data-explain="${key}" aria-haspopup="dialog">${esc(metric.label)}</button></h2><div class="detail-value">${key === 'growth' ? signed(state.stats[key]) : number(state.stats[key])} <small>${esc(metric.unit)}</small></div><p>${esc(metric.description)}</p><span class="delta ${tone(key, delta)}">${signed(delta)} ${['growth', 'unemployment', 'debt'].includes(key) ? 'pp' : key === 'seats' ? 'escaños' : 'puntos'} desde que llegaste al Gobierno</span><span class="detail-action" aria-hidden="true">Explicación e historial ↗</span></article>`;
   }).join('') + `<section class="panel national-map"><div class="panel-heading"><h2>Las obras que cambian el país</h2></div><p class="chart-description">Silueta geográfica de España · Canarias en recuadro · posiciones por ciudad. Los indicadores del país no son datos regionales.</p>${mapSvg('map-country', state.projects)}<p class="map-legend"><span class="pending-key"></span>En obra <span class="completed-key"></span>Terminada · selecciona un marcador para consultar su obra y ubicación.</p><details><summary>Obras y ubicaciones</summary>${state.projects.filter(p => p.infrastructure).map(p => `<p>${esc(p.name)} · ${p.infrastructure.locations.map(id => esc(LOCATIONS[id].label)).join(', ')} · ${p.status === 'completed' ? 'terminada' : 'en obra'}</p>`).join('') || '<p>Aún no has iniciado infraestructuras físicas.</p>'}</details><p class="chart-description">Cartografía: Natural Earth, dominio público.</p></section>` + growthPanel() + socialPanel();
 }
 
