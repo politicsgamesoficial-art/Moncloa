@@ -1,5 +1,5 @@
 import { DECISIONS, METRICS, REFORMS, EVENTS } from './content.js';
-import { allocateParliament, tallyInvestiture, INITIAL_BUDGET, BUDGET_SECTORS, PARTIES, redistributeBudget } from './politics.js';
+import { allocateParliament, tallyInvestiture, INITIAL_BUDGET, BUDGET_SECTORS, PARTIES, PARTY_LOGOS, redistributeBudget } from './politics.js';
 import { LOCATIONS } from './geography.js';
 
 const TERMS = 16;
@@ -150,13 +150,26 @@ function validGovernmentName(name) {
     name === name.trim() && !/\p{Cc}/u.test(name);
 }
 
-export function nameGovernment(state, { partyName, presidentName }) {
+function validPartyInitials(initials) {
+  return typeof initials === 'string' && initials.length <= 10 && /^[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*$/u.test(initials) &&
+    initials === initials.toUpperCase().normalize('NFC');
+}
+
+function validPartyLogo(logo) {
+  return typeof logo === 'string' && Object.hasOwn(PARTY_LOGOS, logo);
+}
+
+export function nameGovernment(state, { partyName, presidentName, partyInitials, partyLogo }) {
   const identity = {
     partyName: typeof partyName === 'string' ? partyName.trim() : partyName,
     presidentName: typeof presidentName === 'string' ? presidentName.trim() : presidentName,
+    partyInitials: typeof partyInitials === 'string' ? partyInitials.trim().toUpperCase().normalize('NFC') : partyInitials,
+    partyLogo,
   };
   if (!validGovernmentName(identity.partyName)) throw new Error('Escribe un nombre de partido válido (de 1 a 60 caracteres).');
   if (!validGovernmentName(identity.presidentName)) throw new Error('Escribe un nombre válido para la presidencia (de 1 a 60 caracteres).');
+  if (!validPartyInitials(identity.partyInitials)) throw new Error('Escribe siglas de 1 a 10 caracteres: letras y números, con guiones entre ellos.');
+  if (!validPartyLogo(identity.partyLogo)) throw new Error('Elige un logo del catálogo.');
   return { ...(state ?? createGame()), identity };
 }
 
@@ -410,8 +423,14 @@ export function loadGame(raw) {
   let state;
   try { state = JSON.parse(raw); } catch { return null; }
   if (!record(state) || ![1, 2, 3].includes(state.version) || !int(state.seed) || state.seed > 4294967295 || state.seed === 0 || !int(state.term) || state.term < 1 || !int(state.turn) || state.turn > TERMS || !int(state.elapsed) || state.elapsed !== (state.term - 1) * TERMS + state.turn || !validStats(state.stats)) return null;
-  if (state.identity !== undefined && (!record(state.identity) || !validGovernmentName(state.identity.partyName) ||
-      !validGovernmentName(state.identity.presidentName))) return null;
+  if (state.identity !== undefined) {
+    if (!record(state.identity)) return null;
+    const { partyName, presidentName, partyInitials, partyLogo } = state.identity;
+    if (!validGovernmentName(partyName) || !validGovernmentName(presidentName)) return null;
+    // Los guardados anteriores solo incluían los nombres.
+    if ((partyInitials !== undefined || partyLogo !== undefined) &&
+        (!validPartyInitials(partyInitials) || !validPartyLogo(partyLogo))) return null;
+  }
   if (!Array.isArray(state.deck) || state.deck.length !== TERMS || new Set(state.deck).size !== TERMS || !state.deck.every(id => decisionById.has(id))) return null;
   if (!Array.isArray(state.reforms) || !state.reforms.every(id => reformById.has(id)) || new Set(state.reforms).size !== state.reforms.length || typeof state.reformUsed !== 'boolean') return null;
   if (!Array.isArray(state.quarterNotes) || !state.quarterNotes.every(text)) return null;

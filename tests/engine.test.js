@@ -133,11 +133,13 @@ test('el guardado conserva efectos pendientes, reformas y decisiones sin volver 
   assert.deepEqual(decide(restored, option), decide(game, option));
 });
 
-test('guarda los dos nombres elegidos y los conserva al ganar otra legislatura', () => {
-  const identity = { partyName: 'Unión del Río', presidentName: 'Inés O’Connor' };
+test('guarda la identidad del partido y la conserva al ganar otra legislatura', () => {
+  const identity = { partyName: 'Unión del Río', presidentName: 'Inés O’Connor', partyInitials: 'UÑ-27', partyLogo: 'bridge' };
   let game = nameGovernment(boost(createGame(33), 95), {
+    ...identity,
     partyName: `  ${identity.partyName} `,
     presidentName: ` ${identity.presidentName}  `,
+    partyInitials: '  uñ-27  ',
   });
   assert.deepEqual(game.identity, identity);
   while (game.status === 'playing') game = decide(game, getDecision(game).options[1].id);
@@ -146,30 +148,54 @@ test('guarda los dos nombres elegidos y los conserva al ganar otra legislatura',
   assert.equal(resumed.term, 2);
 });
 
-test('completar los nombres de un guardado antiguo no reinicia ni adelanta la partida', () => {
+test('completar la identidad mantiene el progreso de partidas antiguas con y sin nombres', () => {
   const raw = readFileSync(new URL('./fixtures/v1-game.json', import.meta.url), 'utf8');
-  const previous = loadGame(raw);
-  assert.equal(previous.identity, undefined);
-  const identity = { partyName: 'Coalición del Valle', presidentName: 'Álex Ruiz' };
-  const named = nameGovernment(previous, identity);
-  assert.deepEqual(named, { ...previous, identity });
-  assert.equal(previous.identity, undefined);
-  assert.deepEqual(loadGame(JSON.stringify(named)), named);
+  const unnamed = loadGame(raw);
+  const names = { partyName: 'Coalición del Valle', presidentName: 'Álex Ruiz' };
+  const identity = { ...names, partyInitials: 'CV', partyLogo: 'leaf' };
+  for (const previousIdentity of [undefined, names]) {
+    const previous = loadGame(JSON.stringify({ ...unnamed, identity: previousIdentity }));
+    assert.deepEqual(previous.identity, previousIdentity);
+    const named = nameGovernment(previous, identity);
+    assert.deepEqual(named, { ...previous, identity });
+    assert.deepEqual(previous.identity, previousIdentity);
+    assert.deepEqual(loadGame(JSON.stringify(named)), named);
+  }
 });
 
 test('ambos nombres son obligatorios y no se aceptan nombres inválidos al importar', () => {
   const game = createGame(33);
-  for (const identity of [
+  for (const names of [
     { partyName: '  ', presidentName: 'Álex' },
     { partyName: 'Verdes', presidentName: '' },
     { partyName: 'a'.repeat(61), presidentName: 'Álex' },
     { partyName: 'Verdes', presidentName: 'Álex\nRuiz' },
     { partyName: 'Verdes', presidentName: 123 },
   ]) {
+    const identity = { ...names, partyInitials: 'V', partyLogo: 'sun' };
     assert.throws(() => nameGovernment(game, identity), /nombre/i);
     assert.equal(loadGame(JSON.stringify({ ...game, identity })), null);
   }
   assert.equal(loadGame(JSON.stringify({ ...game, identity: null })), null);
+});
+
+test('rechaza siglas inválidas y logos que no pertenecen al catálogo, también al importar', () => {
+  const game = createGame(33);
+  const valid = { partyName: 'Horizonte Común', presidentName: 'Lucía Martín', partyInitials: 'HC', partyLogo: 'sun' };
+  for (const [invalid, error] of [
+    [{ partyInitials: undefined }, /siglas/i],
+    [{ partyInitials: '  ' }, /siglas/i],
+    [{ partyInitials: 'H C' }, /siglas/i],
+    [{ partyInitials: 'A'.repeat(11) }, /siglas/i],
+    [{ partyInitials: 'HC-' }, /siglas/i],
+    [{ partyLogo: undefined }, /logo/i],
+    [{ partyLogo: '__proto__' }, /logo/i],
+    [{ partyLogo: 'https://example.test/otro.svg' }, /logo/i],
+  ]) {
+    const identity = { ...valid, ...invalid };
+    assert.throws(() => nameGovernment(game, identity), error);
+    assert.equal(loadGame(JSON.stringify({ ...game, identity })), null);
+  }
 });
 
 test('descarta guardados corruptos, versiones desconocidas y estados truncados o fuera de rango', () => {

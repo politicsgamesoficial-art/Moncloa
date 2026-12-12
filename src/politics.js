@@ -19,6 +19,15 @@ export const PARTIES = [
   { id: 'upn', name: 'UPN-PP', seats: 2, color: '#c06878' },
 ];
 
+export const PARTY_LOGOS = {
+  star: { label: 'Estrella', path: 'M12 3 14.8 8.6 21 9.5 16.5 13.8 17.6 20 12 17.1 6.4 20 7.5 13.8 3 9.5 9.2 8.6Z' },
+  sun: { label: 'Sol', path: 'M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4m0-14.2-1.4 1.4M6.3 17.7l-1.4 1.4M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0Z' },
+  leaf: { label: 'Hoja', path: 'M20 4c-8 0-15 3-15 10a5 5 0 0 0 5 5c7 0 10-7 10-15ZM4 21l10-10' },
+  mountain: { label: 'Montaña', path: 'M2 19 9 6l4 7 2-3 7 9ZM7 10l2 2 2-2' },
+  bridge: { label: 'Puente', path: 'M2 17h20M5 7v13m14-13v13M2 12c1.4 0 2.3-1.1 3-3 2 4.5 4.3 6.5 7 6.5s5-2 7-6.5c.7 1.9 1.6 3 3 3' },
+  compass: { label: 'Brújula', path: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM16 8l-2 6-6 2 2-6Z' },
+};
+
 // Hamilton/restos mayores: la suma entera es exacta, también con un solo escaño libre.
 export function allocateParliament(ownSeats) {
   if (!Number.isInteger(ownSeats) || ownSeats < 0 || ownSeats > 350) throw new Error('Número de escaños inválido.');

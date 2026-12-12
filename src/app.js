@@ -1,6 +1,6 @@
 import { METRICS, REFORMS } from './content.js';
 import { nameGovernment, getDecision, decide, passReform, nextTerm, electionForecast, loadGame, growthImpact, getChartData, setInvestitureVote, resolveInvestiture } from './engine.js';
-import { allocateParliament, tallyInvestiture, ELECTION_REFERENCE, BUDGET_SECTORS } from './politics.js';
+import { allocateParliament, tallyInvestiture, ELECTION_REFERENCE, BUDGET_SECTORS, PARTY_LOGOS } from './politics.js';
 import { mapSvg, LOCATIONS } from './geography.js';
 import { budgetChart, debtChart, hemicycle, governmentMap } from './charts.js';
 
@@ -31,7 +31,7 @@ try {
 const restored = loadGame(saved);
 const oldRestored = restored ? null : loadGame(oldSaved);
 state = restored || oldRestored;
-let setupMode = !state ? 'new' : state.identity ? null : 'resume';
+let setupMode = !state ? 'new' : state.identity?.partyLogo ? null : 'resume';
 storageProtected = (saved !== null && !restored) || (!restored && !oldRestored && oldSaved !== null);
 if (storageProtected) warnStorage(oldRestored
   ? 'El guardado principal no es válido. Se ha recuperado la copia anterior sin modificar los datos locales. Puedes exportarla o importar una partida válida.'
@@ -258,13 +258,27 @@ function renderChart() {
   $('#trend-panel').innerHTML = `<div class="panel-heading"><h2>La huella de tus decisiones</h2><div class="chart-tabs" role="group" aria-label="Indicador del gráfico">${mainMetrics.map(key => `<button class="chart-tab ${chartMetric === key ? 'active' : ''}" data-chart="${key}" aria-pressed="${chartMetric === key}">${esc(METRICS[key].label)}</button>`).join('')}</div></div><label class="chart-scope-label" for="chart-scope">Periodo</label> <select id="chart-scope"><option value="current" ${chartScope === 'current' ? 'selected' : ''}>Legislatura actual</option>${Array.from({ length: Math.max(0, state.term - 1) }, (_, index) => index + 2).map(n => `<option value="${n}" ${chartScope === String(n) ? 'selected' : ''}>Últimas ${n} legislaturas</option>`).join('')}<option value="all" ${chartScope === 'all' ? 'selected' : ''}>Todo el historial</option></select><p class="chart-description">${esc(label)} · ${esc(METRICS[chartMetric].unit)} · datos reales de tu partida</p>${metricExplanation(chartMetric)}<svg class="trend-chart" viewBox="0 0 540 140" role="img" aria-label="${esc(METRICS[chartMetric].label)}, del trimestre ${start} al ${end}">${grid}${separators}${points.length > 1 ? `<path d="${path}" fill="none" stroke="#87bfa7" stroke-width="2"/>` : ''}${points.map(point => `<circle cx="${x(point.turn)}" cy="${y(point.stats[chartMetric])}" r="3" fill="#87bfa7"/>`).join('')}<text class="chart-axis" x="40" y="134">TRIMESTRE ${start}</text><text class="chart-axis" x="510" y="134" text-anchor="end">TRIMESTRE ${end}</text></svg><details><summary>Ver datos del gráfico</summary><table><thead><tr><th>Trimestre</th><th>${esc(METRICS[chartMetric].label)} (${esc(METRICS[chartMetric].unit)})</th></tr></thead><tbody>${points.map(point => `<tr><td>${point.turn}</td><td>${number(point.stats[chartMetric])}</td></tr>`).join('')}</tbody></table></details>`;
 }
 
+function partyEmblem(logo) {
+  return `<svg class="party-emblem" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${PARTY_LOGOS[logo].path}"/></svg>`;
+}
+
+function partyBadge(logo, initials) {
+  return `<span class="party-badge" title="Logo: ${esc(PARTY_LOGOS[logo].label)}">${partyEmblem(logo)}<span>${esc(initials)}</span></span>`;
+}
+
 function renderParliament() {
   const forecast = electionForecast(state);
   const label = forecast.low >= 176 ? 'Mayoría probable' : forecast.high < 176 ? 'Requiere pactos' : 'Resultado abierto';
   const chamber = allocateParliament(state.ownSeats);
-  chamber.find(party => party.id === 'player').name = state.identity.partyName;
+  const { partyName, partyInitials, partyLogo } = state.identity;
+  chamber.find(party => party.id === 'player').name = `${partyInitials} · ${partyName}`;
+  const legend = chamber.map(party => {
+    const own = party.id === 'player';
+    const name = own ? `${partyBadge(partyLogo, partyInitials)}<span>${esc(partyName)}</span>` : esc(party.name);
+    return `<li${own ? ' class="own-party"' : ''}><span class="legend-dot" style="background:${party.color}" aria-hidden="true"></span><span class="party-legend-name">${name}</span><strong>${party.seats}</strong></li>`;
+  }).join('');
   const supports = state.election?.votes ? tallyInvestiture(chamber, state.election.votes).yes : state.stats.seats;
-  $('#parliament-panel').innerHTML = `<div class="panel-heading"><h2>El arte de la mayoría</h2><span class="panel-kicker">CONGRESO</span></div>${hemicycle(chamber)}<p class="seat-count">${state.ownSeats} <span>/ 350 escaños propios</span></p><p class="parliament-label">${supports} apoyos ${state.status === 'playing' ? 'para reformas' : 'a la investidura'} · ${supports >= 176 ? 'Mayoría absoluta' : 'Gobierno en minoría: necesita acuerdos'}</p><ul class="party-legend">${chamber.map(party => `<li><span class="legend-dot" style="background:${party.color}"></span><span>${esc(party.name)}</span><strong>${party.seats}</strong></li>`).join('')}</ul><details class="parliament-explainer"><summary>¿Qué significa el apoyo político?</summary><p><strong>Escaños propios:</strong> los diputados de tu partido, siempre blancos. Cambian solo en elecciones.</p><p><strong>Apoyos parlamentarios:</strong> votos disponibles para reformas, incluidos socios y disciplina del partido. Las decisiones y los pactos los pueden aumentar o reducir sin cambiar la composición del Congreso. Este juego exige 176 apoyos para su agenda de reformas.</p><p><strong>Investidura:</strong> puedes formar gobierno sin 176 si consigues más síes que noes en segunda votación; abstenerse no implica apoyar todas tus reformas.</p><p><strong>Aprobación:</strong> respaldo de la población, no diputados. El pronóstico electoral no cambia la cámara actual.</p><p>Un punto = un diputado. Restos mayores: los ${350 - state.ownSeats} escaños ajenos se reparten proporcionalmente a los resultados del <a href="${ELECTION_REFERENCE.url}" target="_blank" rel="noopener noreferrer">${ELECTION_REFERENCE.date} (RTVE / Interior)</a>. La cámara es ficticia.</p></details><div class="forecast"><div>Si hoy hubiera elecciones<strong>${forecast.low}–${forecast.high} escaños propios</strong></div><span class="forecast-badge">${label}</span></div>`;
+  $('#parliament-panel').innerHTML = `<div class="panel-heading"><h2>El arte de la mayoría</h2><span class="panel-kicker">CONGRESO</span></div>${hemicycle(chamber)}<p class="seat-count">${state.ownSeats} <span>/ 350 escaños propios</span></p><p class="parliament-label">${supports} apoyos ${state.status === 'playing' ? 'para reformas' : 'a la investidura'} · ${supports >= 176 ? 'Mayoría absoluta' : 'Gobierno en minoría: necesita acuerdos'}</p><ul class="party-legend">${legend}</ul><details class="parliament-explainer"><summary>¿Qué significa el apoyo político?</summary><p><strong>Escaños propios:</strong> los diputados de tu partido, siempre blancos. Cambian solo en elecciones.</p><p><strong>Apoyos parlamentarios:</strong> votos disponibles para reformas, incluidos socios y disciplina del partido. Las decisiones y los pactos los pueden aumentar o reducir sin cambiar la composición del Congreso. Este juego exige 176 apoyos para su agenda de reformas.</p><p><strong>Investidura:</strong> puedes formar gobierno sin 176 si consigues más síes que noes en segunda votación; abstenerse no implica apoyar todas tus reformas.</p><p><strong>Aprobación:</strong> respaldo de la población, no diputados. El pronóstico electoral no cambia la cámara actual.</p><p>Un punto = un diputado. Restos mayores: los ${350 - state.ownSeats} escaños ajenos se reparten proporcionalmente a los resultados del <a href="${ELECTION_REFERENCE.url}" target="_blank" rel="noopener noreferrer">${ELECTION_REFERENCE.date} (RTVE / Interior)</a>. La cámara es ficticia.</p></details><div class="forecast"><div>Si hoy hubiera elecciones<strong>${forecast.low}–${forecast.high} escaños propios</strong></div><span class="forecast-badge">${label}</span></div>`;
 }
 
 function renderReforms() {
@@ -297,7 +311,8 @@ function renderHistory() {
 function renderAll() {
   const date = period(state.elapsed);
   $('#header-term').textContent = `LEGISLATURA ${String(state.term).padStart(2, '0')}`;
-  $('#government-identity').textContent = `Presidencia: ${state.identity.presidentName} · Partido: ${state.identity.partyName}`;
+  const { partyName, presidentName, partyInitials, partyLogo } = state.identity;
+  $('#government-identity').innerHTML = `${partyBadge(partyLogo, partyInitials)}<span>Presidencia: ${esc(presidentName)} · Partido: ${esc(partyName)}</span>`;
   $('#date-stamp').innerHTML = `<strong>${date.year}<span class="date-divider"></span>T${date.quarter}</strong><p>${state.status === 'playing' ? 'AÑO ' + (Math.floor(state.turn / 4) + 1) + ' DE MANDATO' : 'RESULTADO ELECTORAL'}</p>`;
   $('#sidebar-term').innerHTML = `<p class="eyebrow">EL RELOJ DE TU GOBIERNO</p><strong>Legislatura ${String(state.term).padStart(2, '0')}</strong><div class="term-progress" role="progressbar" aria-label="Progreso de la legislatura" aria-valuenow="${state.turn}" aria-valuemin="0" aria-valuemax="16"><span style="width:${state.turn / 16 * 100}%"></span></div><div class="term-meta"><span>${state.status === 'playing' ? `${16 - state.turn} trimestres para las urnas` : 'La ciudadanía ha decidido'}</span><span>${state.turn}/16</span></div>`;
   renderMetrics(); renderDecision(); renderCountryPanel(); renderChart(); renderParliament(); renderReforms(); renderCountryDetails(); renderHistory();
@@ -322,12 +337,12 @@ function showView() {
   if (configuring) {
     const replacing = setupMode === 'new' && state !== null;
     $('#header-term').textContent = 'IDENTIDAD DEL GOBIERNO';
-    $('#setup-title').textContent = setupMode === 'resume' ? 'Pon nombre a tu gobierno' : 'Forma tu gobierno';
+    $('#setup-title').textContent = setupMode === 'resume' ? 'Completa tu gobierno' : 'Forma tu gobierno';
     $('#setup-description').textContent = setupMode === 'resume'
-      ? 'Esta partida aún no tiene nombres. Elígelos para continuar desde donde la dejaste.'
+      ? 'Completa la identidad de tu gobierno para continuar desde donde lo dejaste.'
       : replacing
         ? 'Al confirmar, la partida actual se sustituirá por un gobierno nuevo.'
-        : 'Elige los nombres con los que entrarás en el despacho y en el Congreso. Puedes inventarlos.';
+        : 'Elige los nombres, las siglas y el logo con los que entrarás en el despacho y en el Congreso.';
     $('#setup-submit').textContent = setupMode === 'resume' ? 'Continuar partida' : 'Empezar partida';
     $('#setup-cancel').hidden = !replacing;
   }
@@ -348,15 +363,37 @@ function commitAction(nextState, message) {
   toast(message);
 }
 
+function renderPartyPreview() {
+  const logo = $('#setup-form').elements.partyLogo.value;
+  const initials = $('#party-initials').value.trim().toUpperCase();
+  $('#party-preview-badge').innerHTML = partyBadge(logo, initials || 'SIGLAS');
+}
+
+function resetGovernmentForm() {
+  $('#setup-form').reset();
+  if (setupMode === 'resume' && state.identity) {
+    $('#party-name').value = state.identity.partyName;
+    $('#president-name').value = state.identity.presidentName;
+  }
+  $('#setup-error').textContent = '';
+  renderPartyPreview();
+}
+
 function startNewGameSetup() {
   setupMode = 'new';
-  $('#setup-form').reset();
-  $('#setup-error').textContent = '';
+  resetGovernmentForm();
   showView();
   window.scrollTo({ top: 0 });
   $('#party-name').focus();
 }
 
+$('#party-logo-options').innerHTML = Object.entries(PARTY_LOGOS).map(([id, logo], index) =>
+  `<label class="party-logo-choice"><input class="sr-only" type="radio" name="partyLogo" value="${id}"${index === 0 ? ' checked required' : ''}><span>${partyEmblem(id)}${esc(logo.label)}</span></label>`
+).join('');
+$('#setup-form').addEventListener('input', event => {
+  $('#setup-error').textContent = '';
+  if (event.target.name === 'partyInitials' || event.target.name === 'partyLogo') renderPartyPreview();
+});
 $('#setup-form').addEventListener('submit', event => {
   event.preventDefault();
   const starting = setupMode === 'new';
@@ -424,14 +461,13 @@ $('#confirm-import').addEventListener('click', () => {
   $('#import-save').value = '';
   $('#confirm-import').disabled = true;
   $('#import-message').textContent = '';
-  setupMode = state.identity ? null : 'resume';
-  $('#setup-form').reset();
-  $('#setup-error').textContent = '';
+  setupMode = state.identity?.partyLogo ? null : 'resume';
   const savedImported = persist();
-  if (!setupMode) renderAll();
+  if (setupMode) resetGovernmentForm();
+  else renderAll();
   showView();
   $('#save-dialog').close();
-  if (setupMode) $('#party-name').focus();
+  if (setupMode) $(state.identity ? '#party-initials' : '#party-name').focus();
   toast(savedImported ? 'Partida importada y guardada.' : 'Partida importada solo en memoria; no se ha podido guardar.');
 });
 $('#save-dialog').addEventListener('close', () => {
@@ -502,7 +538,8 @@ $('#main').addEventListener('click', event => {
   }
 });
 window.addEventListener('hashchange', () => { showView(); window.scrollTo({ top: 0 }); });
-if (!setupMode) renderAll();
+if (setupMode) resetGovernmentForm();
+else renderAll();
 showView();
 if (state) persist();
 else $('#save-status').textContent = storageProtected ? 'Guardado protegido' : 'Sin partida iniciada';

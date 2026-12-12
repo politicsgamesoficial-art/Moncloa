@@ -39,12 +39,26 @@
         <div class="panel setup-card">
           <p class="eyebrow"><span class="accent-line"></span> EL INICIO DE TU MANDATO</p>
           <h1 id="setup-title">Forma tu gobierno</h1>
-          <p id="setup-description">Elige los nombres con los que entrarás en el despacho y en el Congreso. Puedes inventarlos.</p>
+          <p id="setup-description">Elige los nombres, las siglas y el logo con los que entrarás en el despacho y en el Congreso.</p>
           <form id="setup-form" class="setup-form">
-            <label for="party-name">Nombre del partido</label>
-            <input id="party-name" name="partyName" type="text" maxlength="60" required autocomplete="off" placeholder="Ej. Horizonte Común">
+            <div class="setup-party-fields">
+              <div>
+                <label for="party-name">Nombre del partido</label>
+                <input id="party-name" name="partyName" type="text" maxlength="60" required autocomplete="off" placeholder="Ej. Horizonte Común">
+              </div>
+              <div>
+                <label for="party-initials">Siglas</label>
+                <input id="party-initials" name="partyInitials" type="text" maxlength="10" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Ej. HC" aria-describedby="party-initials-hint">
+                <small class="muted" id="party-initials-hint">Hasta 10 caracteres</small>
+              </div>
+            </div>
             <label for="president-name">Nombre del presidente o presidenta</label>
             <input id="president-name" name="presidentName" type="text" maxlength="60" required autocomplete="off" placeholder="Ej. Lucía Martín">
+            <fieldset class="party-logo-picker">
+              <legend>Logo del partido</legend>
+              <div id="party-logo-options" class="party-logo-options"></div>
+            </fieldset>
+            <div class="party-preview"><span>Vista previa</span><span id="party-preview-badge"></span></div>
             <p id="setup-error" role="alert"></p>
             <div class="setup-actions">
               <button id="setup-submit" class="primary-button">Empezar partida</button>

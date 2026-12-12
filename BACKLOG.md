@@ -81,6 +81,7 @@
 - [x] Pedir el nombre del partido ficticio y el nombre del presidente o presidenta antes del primer turno de cada partida.
 - [x] Mostrar ambos nombres en el despacho y el partido en el Congreso, sin cambiar el color blanco ni su cuota de escaños.
 - [x] Conservar los nombres al guardar, importar y cambiar de legislatura. Pedirlos al recuperar una partida antigua que no los tenga, sin reiniciarla.
+- [x] Elegir las siglas y un logo del catálogo al empezar. Mostrar ambos en el despacho y el Congreso y conservarlos al guardar; las partidas antiguas pueden completar el logo y las siglas sin perder su progreso.
 
 ## Pendiente — cuentas y ranking
 
