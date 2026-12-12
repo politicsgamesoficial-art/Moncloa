@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10171e">
+  <meta name="description" content="Toma las riendas del Gobierno de España en un simulador político ficticio. Cada decisión deja huella.">
+  <title>La Moncloa — El poder de decidir</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <script type="module" src="src/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Ir al contenido</a>
+  <aside class="sidebar">
+    <a class="brand" href="#despacho" aria-label="La Moncloa, ir al despacho">
+      <span class="brand-symbol" aria-hidden="true"><svg viewBox="0 0 42 46"><path d="M5 38h32M8 34h26M10 19h22M7 16 21 7l14 9M12 21v10m9-10v10m9-10v10M21 2v3"/><path class="flag-line" d="M7 43h28"/></svg></span>
+      <span>LA MONCLOA<small>SIMULADOR DE GOBIERNO</small></span>
+    </a>
+    <div class="sidebar-rule"></div>
+    <p class="nav-caption">TU GOBIERNO</p>
+    <nav class="main-nav" aria-label="Secciones del simulador">
+      <a href="#despacho" class="nav-link active" data-view="despacho"><span class="nav-icon" aria-hidden="true">◫</span> El despacho <span class="nav-number">01</span></a>
+      <a href="#pais" class="nav-link" data-view="pais"><span class="nav-icon" aria-hidden="true">◉</span> Estado del país <span class="nav-number">02</span></a>
+      <a href="#balance" class="nav-link" data-view="balance"><span class="nav-icon" aria-hidden="true">≋</span> Tu legado <span class="nav-number">03</span></a>
+    </nav>
+    <div class="sidebar-term" id="sidebar-term"></div>
+    <div class="sidebar-bottom"><span class="small-flag" aria-hidden="true"></span><p>Un país. Millones de vidas.<br><strong>Tus decisiones.</strong></p><span class="fiction-note">Ficción política · v1.0</span></div>
+  </aside>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="breadcrumb"><span class="live-dot"></span> PRESIDENCIA DEL GOBIERNO <span class="breadcrumb-divider">/</span> <span id="header-term">LEGISLATURA 01</span></div>
+<button class="text-button" id="save-button">Guardar partida</button>
+      <div class="top-actions"><button class="text-button" id="help-button"><span aria-hidden="true">ⓘ</span> Cómo se juega</button><button class="outline-button" id="new-button"><span aria-hidden="true">↻</span> Nueva partida</button></div>
+    </header>
+    <main id="main" tabindex="-1">
+      <div id="storage-warning" class="storage-warning" role="status" hidden></div>
+      <section id="view-despacho" class="view" aria-label="El despacho presidencial">
+        <div class="page-heading"><div><p class="eyebrow"><span class="accent-line"></span> EL PODER DE DECIDIR</p><h1>Tu país. <em>Tu responsabilidad.</em></h1><p class="page-subtitle">Gobernar es elegir. Y toda elección deja una huella.</p></div><div class="date-stamp" id="date-stamp"></div></div>
+        <div id="metrics" class="metrics-grid" aria-label="Indicadores principales"></div>
+        <div class="workspace-grid"><div id="decision-panel" aria-live="polite"></div><aside class="country-panel" id="country-panel" aria-label="Pulso del país"></aside></div>
+        <div class="insights-grid"><section class="panel trend-panel" id="trend-panel" aria-label="Evolución de la legislatura"></section><section class="panel parliament-panel" id="parliament-panel" aria-label="Apoyos en el Congreso"></section></div>
+        <div class="insights-grid finance-grid"><section class="panel" id="budget-panel" aria-label="Reparto del presupuesto"></section><section class="panel" id="debt-panel" aria-label="Proyección de deuda pública"></section></div>
+        <div class="insights-grid"><div id="desk-social"></div><div id="desk-projects"></div></div>
+        <section class="reforms-section" aria-labelledby="reforms-title"><div class="section-heading"><div><p class="eyebrow">MÁS ALLÁ DEL TITULAR</p><h2 id="reforms-title">Tu agenda de reformas</h2></div><span class="muted small">Una reforma por trimestre · Mayoría de 176 escaños</span></div><div class="reforms-grid" id="reforms"></div></section>
+      </section>
+      <section id="view-pais" class="view" aria-labelledby="country-title" hidden><div class="page-heading"><div><p class="eyebrow"><span class="accent-line"></span> EL ESTADO DE LAS COSAS</p><h1 id="country-title">Detrás de cada cifra, <em>un país.</em></h1><p class="page-subtitle">El resultado acumulado de tus decisiones, la economía y los acontecimientos.</p></div></div><div id="country-details" class="country-details"></div></section>
+      <section id="view-balance" class="view" aria-labelledby="balance-title" hidden><div class="page-heading"><div><p class="eyebrow"><span class="accent-line"></span> LA MEMORIA DEL GOBIERNO</p><h1 id="balance-title">Las decisiones pasan. <em>El legado queda.</em></h1><p class="page-subtitle">Cada medida, cada consecuencia y cada acontecimiento de tu mandato.</p></div></div><div id="legacy-summary"></div><div id="history" class="history-list"></div></section>
+      <footer class="footer"><span>LA MONCLOA <span class="footer-dot">·</span> EL PODER DE DECIDIR</span><span>Simulación ficticia. No representa datos oficiales ni predicciones.</span><span id="save-status" role="status">Partida local</span></footer>
+    </main>
+  </div>
+  <div class="toast" id="toast" role="status" hidden></div>
+  <dialog id="metric-dialog" aria-labelledby="metric-title"><div class="dialog-body"><p class="eyebrow">INDICADOR DEL PAÍS</p><h2 id="metric-title"></h2><div id="metric-detail"></div><form method="dialog"><button class="primary-button">Cerrar</button></form></div></dialog>
+  <dialog id="help-dialog" aria-labelledby="help-title"><div class="dialog-body"><p class="eyebrow">BIENVENIDO A PRESIDENCIA</p><h2 id="help-title">No existe la decisión perfecta.</h2><p>Tu objetivo: gobernar España durante <strong>16 trimestres</strong> y obtener la <strong>confianza del Congreso</strong> para seguir en el poder: mayoría absoluta en primera votación o más síes que noes en segunda, con acuerdos y abstenciones.</p><ol class="help-steps"><li><strong>Lee, sopesa y firma.</strong> Elige una de las respuestas al dilema del trimestre, con orientaciones políticas y costes diferentes. Puedes cambiar de opinión antes de firmar.</li><li><strong>Mira más allá del efecto inmediato.</strong> La economía evoluciona, las inversiones maduran y cada año ocurre un acontecimiento externo.</li><li><strong>Construye una mayoría.</strong> Con 176 apoyos puedes aprobar una reforma adicional por trimestre. Tus acuerdos también tienen costes.</li><li><strong>Rinde cuentas.</strong> La aprobación, la confianza y la cohesión determinan tu estimación electoral. Las urnas añaden incertidumbre.</li></ol><p class="dialog-note">Los cambios se expresan en puntos del indicador. La deuda se mide en puntos de PIB. Tu partido es imaginario y blanco en el Congreso. Los partidos reales se usan como referencia proporcional; sus acuerdos son ficticios. No hay una ideología ganadora por defecto. El presupuesto, la proyección de deuda y el mapa ideológico son modelos de la partida, no datos oficiales. Tu partida se guarda en este navegador; no se envía a ningún servidor.</p><form method="dialog"><button class="primary-button">Entrar en el despacho <span aria-hidden="true">→</span></button></form></div></dialog>
+  <dialog id="save-dialog" aria-labelledby="save-title"><div class="dialog-body"><p class="eyebrow">TU PARTIDA LOCAL</p><h2 id="save-title">Guardar y recuperar</h2><p>La partida se guarda automáticamente en este navegador cuando es posible. También puedes guardar manualmente o descargar una copia JSON. Importar sustituye la partida actual solo al confirmar.</p><div class="save-actions"><button class="outline-button" id="save-now">Guardar ahora</button><button class="outline-button" id="export-save">Exportar JSON</button><label for="import-save">Importar partida JSON</label><input id="import-save" type="file" accept=".json,application/json"><p id="import-message" role="status"></p><button class="danger-button" id="confirm-import" disabled>Confirmar sustitución</button></div><form method="dialog"><button class="outline-button">Cerrar sin importar</button></form></div></dialog>
+  <dialog id="reset-dialog" aria-labelledby="reset-title"><div class="dialog-body"><p class="eyebrow">UN NUEVO COMIENZO</p><h2 id="reset-title">¿Volver a las urnas?</h2><p>Empezarás un nuevo gobierno con un país en su estado inicial. Se sustituirá la partida guardada en este navegador.</p><div class="dialog-actions"><form method="dialog"><button class="outline-button">Conservar mi gobierno</button></form><button class="danger-button" id="confirm-reset">Empezar nueva partida</button></div></div></dialog>
+  <noscript><div class="noscript">Activa JavaScript para jugar a La Moncloa.</div></noscript>
+</body>
+</html>

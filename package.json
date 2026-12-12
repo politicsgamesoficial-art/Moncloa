@@ -1,0 +1,12 @@
+{
+  "name": "la-moncloa-simulador",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Simulador ficticio de la presidencia de España, para navegador.",
+  "scripts": {
+    "start": "node server.mjs",
+    "check": "node --check server.mjs && node --check src/content.js && node --check src/engine.js && node --check src/app.js && node --check src/politics.js && node --check src/geography.js && node --check src/spain-geometry.js && node --check src/charts.js",
+    "test": "node --test tests/*.test.js"
+  }
+}

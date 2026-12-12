@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "seed": 1507069949,
+  "term": 1,
+  "turn": 1,
+  "elapsed": 1,
+  "status": "playing",
+  "stats": {
+    "approval": 56,
+    "growth": 1.9,
+    "unemployment": 11.1,
+    "debt": 108.3,
+    "services": 58,
+    "cohesion": 58,
+    "climate": 49,
+    "trust": 65,
+    "seats": 174
+  },
+  "deck": [
+    "housing",
+    "flood",
+    "tax",
+    "security",
+    "care",
+    "rural",
+    "technology",
+    "industry",
+    "justice",
+    "agriculture",
+    "digital",
+    "education",
+    "europe",
+    "labor",
+    "energy",
+    "budget"
+  ],
+  "pending": [
+    {
+      "due": 4,
+      "effects": {
+        "cohesion": 6,
+        "approval": 4,
+        "services": 2
+      },
+      "text": "Las primeras viviendas públicas se entregan: mejora el acceso a un hogar."
+    }
+  ],
+  "reforms": [
+    "transparency"
+  ],
+  "reformUsed": false,
+  "quarterNotes": [],
+  "history": [
+    {
+      "turn": 1,
+      "title": "Un país para vivir. No solo para invertir.",
+      "category": "Vivienda",
+      "choice": "Construir un parque público de vivienda",
+      "changes": {
+        "approval": 3,
+        "unemployment": -0.1,
+        "debt": 2.4,
+        "cohesion": 3,
+        "seats": -2
+      },
+      "events": [
+        "El Congreso aprueba «Gobierno abierto»."
+      ]
+    }
+  ],
+  "timeline": [
+    {
+      "turn": 0,
+      "stats": {
+        "approval": 53,
+        "growth": 1.9,
+        "unemployment": 11.2,
+        "debt": 105.9,
+        "services": 58,
+        "cohesion": 55,
+        "climate": 49,
+        "trust": 65,
+        "seats": 176
+      }
+    },
+    {
+      "turn": 1,
+      "stats": {
+        "approval": 56,
+        "growth": 1.9,
+        "unemployment": 11.1,
+        "debt": 108.3,
+        "services": 58,
+        "cohesion": 58,
+        "climate": 49,
+        "trust": 65,
+        "seats": 174
+      }
+    }
+  ],
+  "election": null
+}

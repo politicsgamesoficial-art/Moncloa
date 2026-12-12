@@ -1,0 +1,429 @@
+import { DECISIONS, METRICS, REFORMS, EVENTS } from './content.js';
+import { allocateParliament, tallyInvestiture, INITIAL_BUDGET, BUDGET_SECTORS, PARTIES, redistributeBudget } from './politics.js';
+import { LOCATIONS } from './geography.js';
+
+const TERMS = 16;
+const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
+const round = n => Math.round(n * 10) / 10;
+const decisionById = new Map(DECISIONS.map(item => [item.id, item]));
+const reformById = new Map(REFORMS.map(item => [item.id, item]));
+const GROUPS = {
+  low: { weight: .35, income: 1100, security: 38, participation: .65, exposure: 2 },
+  middle: { weight: .5, income: 2200, security: 62, participation: 1, exposure: 1.2 },
+  high: { weight: .15, income: 5200, security: 85, participation: 1.4, exposure: .4 },
+};
+const SERIES = new Set(['approval', 'growth', 'unemployment', 'debt']);
+const STAGES = ['policy', 'delayed', 'economy', 'event', 'society'];
+
+function random(seed) {
+  let value = seed >>> 0;
+  value ^= value << 13;
+  value ^= value >>> 17;
+  value ^= value << 5;
+  return { seed: value >>> 0, value: (value >>> 0) / 4294967296 };
+}
+
+function makeDeck(seed, firstTerm, history = [], elapsed = 0) {
+  const lastAsked = new Map();
+  for (const item of history) {
+    const id = item.decisionId || DECISIONS.find(decision => decision.title === item.title)?.id;
+    if (id) lastAsked.set(id, item.turn);
+  }
+  const eligible = DECISIONS.filter(item => !firstTerm || item.id !== 'housing');
+  const ids = eligible.map(item => item.id);
+  for (let i = ids.length - 1; i > 0; i--) {
+    const roll = random(seed);
+    seed = roll.seed;
+    const j = Math.floor(roll.value * (i + 1));
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+  }
+  // Prioritize long-cycle questions as soon as they are due, rather than starving them randomly.
+  ids.sort((a, b) => {
+    const priority = id => decisionById.get(id).repeatYears && lastAsked.has(id) ? lastAsked.get(id) : Infinity;
+    return priority(a) - priority(b);
+  });
+  const deck = firstTerm ? ['housing'] : [];
+  while (deck.length < TERMS) {
+    const index = ids.findIndex(id => {
+      const decision = decisionById.get(id);
+      return !decision.repeatYears || !lastAsked.has(id) ||
+        elapsed + deck.length + 1 - lastAsked.get(id) >= decision.repeatYears * 4;
+    });
+    if (index < 0) throw new Error('No hay suficientes preguntas disponibles para esta legislatura.');
+    deck.push(ids.splice(index, 1)[0]);
+  }
+  return { deck, seed };
+}
+
+function apply(stats, effects, factor = 1) {
+  for (const [key, delta] of Object.entries(effects)) {
+    const metric = METRICS[key];
+    const value = clamp(stats[key] + delta * factor, metric.min, metric.max);
+    stats[key] = key === 'seats' ? Math.round(value) : round(value);
+  }
+}
+
+function difference(before, after) {
+  const result = {};
+  for (const key of Object.keys(METRICS)) {
+    const delta = round(after[key] - before[key]);
+    if (delta !== 0) result[key] = delta;
+  }
+  return result;
+}
+
+function requirePlaying(state) {
+  if (state.status !== 'playing') throw new Error('El mandato ha terminado.');
+}
+
+function createGroups(stats) {
+  return Object.fromEntries(Object.entries(GROUPS).map(([key, group]) => [key, {
+    approval: stats.approval,
+    income: group.income,
+    security: round(clamp(group.security + (stats.services - 58) * .3 - (stats.unemployment - 11.2) * group.exposure, 0, 100)),
+  }]));
+}
+
+export function growthImpact(stats) {
+  const debtGrowth = -stats.growth * .18;
+  const debtBase = .35;
+  const debtServices = (stats.services - 60) * .015;
+  return {
+    growth: stats.growth,
+    unemployment: -stats.growth * .06,
+    debtGrowth, debtBase, debtServices,
+    debtTotal: debtGrowth + debtBase + debtServices,
+    incomeRates: Object.fromEntries(Object.entries(GROUPS).map(([key, group]) => [key, stats.growth / 4 * group.participation])),
+  };
+}
+
+function mergeGroupEffects(target, additions) {
+  if (!additions) return;
+  for (const [key, effects] of Object.entries(additions)) {
+    const group = target[key] ||= {};
+    for (const [metric, amount] of Object.entries(effects)) group[metric] = (group[metric] || 0) + amount;
+  }
+}
+
+function updateGroups(previous, before, stats, effects, incomeRates = null) {
+  let approval = 0;
+  const groups = {};
+  for (const [key, config] of Object.entries(GROUPS)) {
+    const extra = effects?.[key] || {};
+    const old = previous[key];
+    groups[key] = {
+      approval: round(clamp(old.approval + stats.approval - before.approval + (extra.approval || 0), 0, 100)),
+      income: round(clamp(old.income * (1 + (incomeRates?.[key] || 0) / 100) + (extra.income || 0), 0, 50000)),
+      security: round(clamp(old.security - (stats.unemployment - before.unemployment) * config.exposure + (stats.services - before.services) * config.exposure * .3 + (extra.security || 0), 0, 100)),
+    };
+    approval += groups[key].approval * config.weight;
+  }
+  stats.approval = round(approval);
+  return groups;
+}
+
+function schedule(name, id, started, delayed, infrastructure) {
+  return {
+    id: `${id}-${started}`, name, started, due: started + delayed.turns,
+    effects: delayed.effects, text: delayed.text,
+    ...(delayed.groupEffects ? { groupEffects: delayed.groupEffects } : {}),
+    ...(infrastructure ? { infrastructure } : {}),
+    status: 'pending', completedAt: null,
+  };
+}
+
+export function createGame(seed = Date.now()) {
+  const normalizedSeed = (Number(seed) >>> 0) || 2028;
+  const { deck, seed: nextSeed } = makeDeck(normalizedSeed, true);
+  const stats = Object.fromEntries(Object.entries(METRICS).map(([key, metric]) => [key, metric.start]));
+  const groups = createGroups(stats);
+  return {
+    version: 3, seed: nextSeed, term: 1, turn: 0, elapsed: 0,
+    ownSeats: stats.seats, budget: { ...INITIAL_BUDGET }, budgetSince: 0, policyLog: [],
+    status: 'playing', stats, groups, societySince: 0, deck, projects: [], reforms: [], reformUsed: false,
+    quarterNotes: [], history: [], timeline: [{ turn: 0, stats: { ...stats }, groups }], election: null,
+  };
+}
+
+export function getDecision(state) {
+  return state.status === 'playing' ? decisionById.get(state.deck[state.turn]) : null;
+}
+
+export function electionForecast(state) {
+  const { approval, trust, cohesion } = state.stats;
+  const vote = round(clamp(approval * .6 + trust * .2 + cohesion * .2, 0, 100));
+  const seats = clamp(Math.round(vote * 3.5), 0, 350);
+  return { vote, seats, low: Math.max(0, seats - 16), high: Math.min(350, seats + 16) };
+}
+
+export function passReform(state, reformId) {
+  requirePlaying(state);
+  const reform = reformById.get(reformId);
+  if (!reform) throw new Error('Reforma desconocida.');
+  if (state.reforms.includes(reformId)) throw new Error('Esta reforma ya está aprobada.');
+  if (state.reformUsed) throw new Error('Solo puedes aprobar una reforma por trimestre.');
+  if (state.stats.seats < 176) throw new Error('Necesitas una mayoría de 176 escaños.');
+  const stats = { ...state.stats };
+  apply(stats, reform.effects);
+  const groups = updateGroups(state.groups, state.stats, stats, reform.groupEffects);
+  const projects = reform.delayed ? [...state.projects, schedule(reform.name, reform.id, state.elapsed, reform.delayed, reform.infrastructure)] : state.projects;
+  return {
+    ...state, stats, groups, projects, reformUsed: true, reforms: [...state.reforms, reformId],
+    budget: redistributeBudget(state.budget, reform.budget),
+    policyLog: [...state.policyLog, { id: reform.id, type: 'reform', term: state.term, turn: state.elapsed, ideology: reform.ideology }],
+    quarterNotes: [...state.quarterNotes, `El Congreso aprueba «${reform.name}».`],
+    timeline: [...state.timeline.slice(0, -1), { turn: state.elapsed, stats: { ...stats }, groups }],
+  };
+}
+
+export function decide(state, optionId) {
+  requirePlaying(state);
+  const decision = getDecision(state);
+  const option = decision.options.find(item => item.id === optionId);
+  if (!option) throw new Error('Esta opción no pertenece a la decisión actual.');
+  const stats = { ...state.stats };
+  const elapsed = state.elapsed + 1;
+  const turn = state.turn + 1;
+  const events = [...state.quarterNotes];
+  const breakdown = {};
+  const groupEffects = {};
+  let seed = state.seed;
+  let before = { ...stats };
+  apply(stats, option.effects);
+  mergeGroupEffects(groupEffects, option.groupEffects);
+  breakdown.policy = difference(before, stats);
+  before = { ...stats };
+  const projects = state.projects.map(project => {
+    if (project.status !== 'pending' || project.due > elapsed) return project;
+    apply(stats, project.effects);
+    mergeGroupEffects(groupEffects, project.groupEffects);
+    events.push(project.text);
+    return { ...project, status: 'completed', completedAt: elapsed };
+  });
+  breakdown.delayed = difference(before, stats);
+  if (option.delayed) projects.push(schedule(option.label, option.id, elapsed, option.delayed, option.infrastructure));
+  before = { ...stats };
+  const growthReport = growthImpact(stats);
+  apply(stats, { unemployment: growthReport.unemployment, debt: growthReport.debtTotal });
+  if (stats.unemployment > 15 || stats.growth < 0) apply(stats, { approval: -1.2 });
+  if (stats.services >= 70) apply(stats, { approval: .4 });
+  if (stats.debt > 130) apply(stats, { trust: -1, growth: -.1 });
+  breakdown.economy = difference(before, stats);
+  before = { ...stats };
+  if (turn % 4 === 0) {
+    const roll = random(seed);
+    seed = roll.seed;
+    const event = EVENTS[Math.floor(roll.value * EVENTS.length)];
+    const mitigated = event.mitigator && stats[event.mitigator] >= 65;
+    apply(stats, event.effects, mitigated ? .5 : 1);
+    events.push(event.title + (mitigated ? ' La preparación del país amortigua el impacto.' : ''));
+    if (event.delayed) projects.push(schedule(event.title, event.id || event.title, elapsed, event.delayed));
+  }
+  breakdown.event = difference(before, stats);
+  before = { ...stats };
+  const groups = updateGroups(state.groups, state.stats, stats, groupEffects, growthReport.incomeRates);
+  breakdown.society = difference(before, stats);
+  const changes = difference(state.stats, stats);
+  let election = null;
+  let status = 'playing';
+  if (turn === TERMS) {
+    const roll = random(seed);
+    seed = roll.seed;
+    const forecast = electionForecast({ stats });
+    const seats = clamp(forecast.seats + Math.floor(roll.value * 17) - 8, 0, 350);
+    election = { seats, vote: forecast.vote, won: seats >= 176 ? true : null, term: state.term, votes: {} };
+    status = seats >= 176 ? 'won' : 'investiture';
+    if (seats >= 176) election.investiture = tallyInvestiture(allocateParliament(seats), {});
+    events.push(`Elecciones: tu partido obtiene ${seats} escaños. ${seats >= 176 ? 'Consigues la reelección por mayoría absoluta.' : 'Se abre la negociación de investidura; puedes gobernar con apoyos o abstenciones.'}`);
+  }
+  return {
+    ...state, seed, turn, elapsed, stats, groups, projects, status, election, reformUsed: false, quarterNotes: [],
+    ownSeats: election ? election.seats : state.ownSeats,
+    budget: redistributeBudget(state.budget, option.budget),
+    policyLog: [...state.policyLog, { id: option.id, type: 'decision', term: state.term, turn: elapsed, ideology: option.ideology }],
+    history: [...state.history, { turn: elapsed, decisionId: decision.id, optionId: option.id, title: decision.title, category: decision.category, choice: option.label, changes, events, breakdown, growthReport }],
+    timeline: [...state.timeline, { turn: elapsed, stats: { ...stats }, groups }],
+  };
+}
+
+export function setInvestitureVote(state, partyId, vote) {
+  if (state.status !== 'investiture') throw new Error('No hay una investidura pendiente.');
+  if (!PARTIES.some(party => party.id === partyId) || !['yes', 'no', 'abstain'].includes(vote)) throw new Error('Acuerdo de investidura inválido.');
+  return { ...state, election: { ...state.election, votes: { ...state.election.votes, [partyId]: vote } } };
+}
+
+export function resolveInvestiture(state) {
+  if (state.status !== 'investiture') throw new Error('No hay una investidura pendiente.');
+  const investiture = tallyInvestiture(allocateParliament(state.election.seats), state.election.votes);
+  return { ...state, status: investiture.won ? 'won' : 'lost', election: { ...state.election, won: investiture.won, investiture } };
+}
+
+export function nextTerm(state) {
+  if (state.status !== 'won') throw new Error('Necesitas ganar la reelección para continuar.');
+  const { deck, seed } = makeDeck(state.seed, false, state.history, state.elapsed);
+  return { ...state, seed, deck, stats: { ...state.stats, seats: state.election.investiture?.yes ?? state.election.seats }, term: state.term + 1, turn: 0, status: 'playing', election: null, reformUsed: false, quarterNotes: [] };
+}
+
+export function debtProjection(state) {
+  const stats = { ...state.stats };
+  const currentEnd = state.term * TERMS;
+  const nextEnd = currentEnd + TERMS;
+  const points = [{ turn: state.elapsed, debt: stats.debt }];
+  for (let turn = state.elapsed + 1; turn <= nextEnd; turn++) {
+    for (const project of state.projects) {
+      if (project.status === 'pending' && project.due === turn) apply(stats, project.effects);
+    }
+    apply(stats, { debt: growthImpact(stats).debtTotal });
+    if (stats.debt > 130) apply(stats, { growth: -.1 });
+    points.push({ turn, debt: stats.debt });
+  }
+  return { points, currentEnd, nextEnd };
+}
+
+export function getChartData(state, metric, scope = 'current') {
+  if (!SERIES.has(metric)) throw new Error('Indicador histórico desconocido.');
+  let start = 0;
+  let label = 'Toda la historia';
+  if (scope === 'current') {
+    start = (state.term - 1) * TERMS;
+    label = `Legislatura ${state.term}`;
+  } else if (scope !== 'all') {
+    const count = Number(scope);
+    if (!Number.isInteger(count) || count < 1) throw new Error('Alcance histórico inválido.');
+    start = Math.max(0, state.term - count) * TERMS;
+    label = `Últimas ${Math.min(count, state.term)} legislaturas`;
+  }
+  return { start, end: state.elapsed, label, points: state.timeline.filter(point => point.turn >= start) };
+}
+
+const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const text = value => typeof value === 'string' && value.length <= 800;
+const int = value => Number.isSafeInteger(value) && value >= 0;
+const finite = value => typeof value === 'number' && Number.isFinite(value);
+function validStats(stats) {
+  return record(stats) && Object.entries(METRICS).every(([key, metric]) =>
+    finite(stats[key]) && stats[key] >= metric.min && stats[key] <= metric.max && (key !== 'seats' || Number.isInteger(stats[key])));
+}
+function validEffects(effects) {
+  return record(effects) && Object.entries(effects).every(([key, value]) => Object.hasOwn(METRICS, key) && finite(value) && Math.abs(value) <= 400);
+}
+function validGroups(groups) {
+  return record(groups) && Object.keys(GROUPS).every(key => {
+    const item = groups[key];
+    return record(item) && finite(item.approval) && item.approval >= 0 && item.approval <= 100 && finite(item.income) && item.income >= 0 && item.income <= 50000 && finite(item.security) && item.security >= 0 && item.security <= 100;
+  });
+}
+function validGroupEffects(effects) {
+  return effects === undefined || (record(effects) && Object.entries(effects).every(([key, group]) =>
+    Object.hasOwn(GROUPS, key) && record(group) && Object.entries(group).every(([metric, value]) =>
+      ['approval', 'income', 'security'].includes(metric) && finite(value) && Math.abs(value) <= (metric === 'income' ? 10000 : 100))));
+}
+function validGrowth(report) {
+  return record(report) && ['growth', 'unemployment', 'debtGrowth', 'debtBase', 'debtServices', 'debtTotal'].every(key => finite(report[key]) && Math.abs(report[key]) <= 1000) && record(report.incomeRates) && Object.keys(GROUPS).every(key => finite(report.incomeRates[key]) && Math.abs(report.incomeRates[key]) <= 100);
+}
+function validHistory(item, index) {
+  if (!record(item) || item.turn !== index + 1 || !text(item.title) || !text(item.category) || !text(item.choice) || !validEffects(item.changes) || !Array.isArray(item.events) || !item.events.every(text)) return false;
+  if (item.growthReport !== undefined && !validGrowth(item.growthReport)) return false;
+  if (item.breakdown !== undefined) {
+    if (!record(item.breakdown) || !STAGES.every(key => validEffects(item.breakdown[key]))) return false;
+    for (const key of Object.keys(METRICS)) {
+      const total = STAGES.reduce((sum, stage) => sum + (item.breakdown[stage][key] || 0), 0);
+      if (round(total - (item.changes[key] || 0)) !== 0) return false;
+    }
+  }
+  return true;
+}
+function validProject(project, elapsed) {
+  return record(project) && validInfrastructure(project.infrastructure) && text(project.id) && project.id.length > 0 && text(project.name) && text(project.text) && int(project.started) && project.started <= elapsed && int(project.due) && project.due > project.started && project.due <= project.started + TERMS && validEffects(project.effects) && validGroupEffects(project.groupEffects) &&
+    ((project.status === 'pending' && project.due > elapsed && project.completedAt === null) || (project.status === 'completed' && project.completedAt === project.due && project.due <= elapsed));
+}
+
+function validInfrastructure(value) {
+  return value === undefined || (record(value) && text(value.kind) && value.kind.length > 0 &&
+    Array.isArray(value.locations) && value.locations.length > 0 && value.locations.every(id => Object.hasOwn(LOCATIONS, id)) &&
+    new Set(value.locations).size === value.locations.length);
+}
+
+function legacyOwnSeats(state) {
+  if (state.election) return state.election.seats;
+  for (let i = state.history.length - 1; i >= 0; i--) {
+    if (state.history[i].turn % TERMS !== 0) continue;
+    for (const event of state.history[i].events) {
+      const match = /^Elecciones: tu (?:bloque|partido) obtiene (\d+) escaños\./.exec(event);
+      if (match && Number(match[1]) <= 350) return Number(match[1]);
+    }
+  }
+  // Antes de la primera elección solo conocemos la composición inicial, no los pactos.
+  return METRICS.seats.start;
+}
+
+function upgrade(state) {
+  return {
+    ...state, version: 3, ownSeats: legacyOwnSeats(state),
+    budget: { ...INITIAL_BUDGET }, budgetSince: state.elapsed, policyLog: [],
+  };
+}
+
+function validPolitics(state) {
+  if (!int(state.ownSeats) || state.ownSeats > 350 || (state.election && state.ownSeats !== state.election.seats) ||
+      !record(state.budget) || Object.keys(state.budget).length !== Object.keys(BUDGET_SECTORS).length ||
+      !Object.keys(BUDGET_SECTORS).every(key => finite(state.budget[key]) && state.budget[key] >= 0 && state.budget[key] <= 100) ||
+      Math.abs(Object.values(state.budget).reduce((a, b) => a + b, 0) - 100) > .001 ||
+      !int(state.budgetSince) || state.budgetSince > state.elapsed || !Array.isArray(state.policyLog)) return false;
+  return state.policyLog.every(entry => record(entry) && int(entry.term) && entry.term >= 1 && entry.term <= state.term &&
+    int(entry.turn) && entry.turn >= (entry.term - 1) * TERMS && entry.turn <= Math.min(entry.term * TERMS, state.elapsed) &&
+    ['decision', 'reform'].includes(entry.type) && text(entry.id) &&
+    (entry.type === 'reform' ? reformById.has(entry.id) : DECISIONS.some(d => d.options.some(o => o.id === entry.id))) &&
+    record(entry.ideology) && ['economic', 'social'].every(key => finite(entry.ideology[key]) && Math.abs(entry.ideology[key]) <= 100) &&
+    text(entry.ideology.label));
+}
+
+function migrateLegacy(state) {
+  const { pending, ...rest } = state;
+  const groups = createGroups(state.stats);
+  const delayedPolicies = [...DECISIONS.flatMap(item => item.options), ...REFORMS];
+  const projects = pending.map((item, index) => {
+    const policy = delayedPolicies.find(policy => policy.delayed?.text === item.text);
+    const started = Math.max(0, item.due - (policy?.delayed.turns || item.due - state.elapsed + 1));
+    return { id: `legacy-${index}-${item.due}`, name: policy?.label || policy?.name || 'Inversión del mandato anterior', started, due: item.due, effects: item.effects, text: item.text, status: 'pending', completedAt: null };
+  });
+  return { ...rest, version: 2, groups, societySince: state.elapsed, projects };
+}
+
+export function loadGame(raw) {
+  if (typeof raw !== 'string' || raw.length > 5000000) return null;
+  let state;
+  try { state = JSON.parse(raw); } catch { return null; }
+  if (!record(state) || ![1, 2, 3].includes(state.version) || !int(state.seed) || state.seed > 4294967295 || state.seed === 0 || !int(state.term) || state.term < 1 || !int(state.turn) || state.turn > TERMS || !int(state.elapsed) || state.elapsed !== (state.term - 1) * TERMS + state.turn || !validStats(state.stats)) return null;
+  if (!Array.isArray(state.deck) || state.deck.length !== TERMS || new Set(state.deck).size !== TERMS || !state.deck.every(id => decisionById.has(id))) return null;
+  if (!Array.isArray(state.reforms) || !state.reforms.every(id => reformById.has(id)) || new Set(state.reforms).size !== state.reforms.length || typeof state.reformUsed !== 'boolean') return null;
+  if (!Array.isArray(state.quarterNotes) || !state.quarterNotes.every(text)) return null;
+  if (!Array.isArray(state.history) || state.history.length !== state.elapsed || !state.history.every(validHistory)) return null;
+  if (!Array.isArray(state.timeline) || state.timeline.length !== state.elapsed + 1 || !state.timeline.every((item, index) => record(item) && item.turn === index && validStats(item.stats) && (item.groups === undefined || validGroups(item.groups)))) return null;
+  if (state.turn < TERMS) {
+    if (state.status !== 'playing' || state.election !== null) return null;
+  } else {
+    const result = state.election;
+    if (!record(result) || !int(result.seats) || result.seats > 350 || !finite(result.vote) || result.vote < 0 || result.vote > 100 || result.term !== state.term) return null;
+    if (state.version < 3 || result.votes === undefined) {
+      if (result.won !== (result.seats >= 176) || state.status !== (result.won ? 'won' : 'lost')) return null;
+    } else {
+      if (!record(result.votes) || !Object.entries(result.votes).every(([id, vote]) => PARTIES.some(p => p.id === id) && ['yes', 'no', 'abstain'].includes(vote))) return null;
+      const tally = tallyInvestiture(allocateParliament(result.seats), result.votes);
+      if (state.status === 'investiture') {
+        if (result.won !== null || result.seats >= 176 || result.investiture !== undefined) return null;
+      } else {
+        if (result.won !== tally.won || state.status !== (tally.won ? 'won' : 'lost') || !record(result.investiture) ||
+            !Object.keys(tally).every(key => result.investiture[key] === tally[key])) return null;
+      }
+    }
+  }
+  if (state.version === 1) {
+    if (!Array.isArray(state.pending) || !state.pending.every(item => record(item) && int(item.due) && item.due > state.elapsed && item.due <= state.elapsed + TERMS && validEffects(item.effects) && text(item.text))) return null;
+    return upgrade(migrateLegacy(state));
+  }
+  if (!validGroups(state.groups) || !int(state.societySince) || state.societySince > state.elapsed || Object.hasOwn(state, 'pending')) return null;
+  if (!Array.isArray(state.projects) || !state.projects.every(project => validProject(project, state.elapsed)) || new Set(state.projects.map(project => project.id)).size !== state.projects.length) return null;
+  if (state.version === 2) return upgrade(state);
+  return validPolitics(state) ? state : null;
+}

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>La Moncloa — Simulador de gobierno</title>
+  <rect x="1" y="1" width="62" height="62" rx="14" fill="#10171e" stroke="#dfc787" stroke-width="2"/>
+  <g fill="none" stroke="#f0ede5" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 47h40M15 42h34M19 27h26M16 24l16-9 16 9M21 31v8m11-8v8m11-8v8M32 9v6"/>
+  </g>
+  <path d="M15 53h34" stroke="#e77566" stroke-width="3" stroke-linecap="round"/>
+  <path d="M32 9h9l-2 3h-7" fill="#dfc787"/>
+</svg>
