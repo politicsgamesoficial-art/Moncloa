@@ -1,3 +1,7 @@
+import { HOUSEHOLDS, SECTOR_BASE } from './economy.js';
+
+export const PLAYER_COLOR = '#ae7955';
+
 // Últimos resultados consultados, 29-11-2026; fuente Ministerio del Interior vía RTVE.
 export const ELECTION_REFERENCE = {
   date: '29 de noviembre de 2026',
@@ -29,18 +33,82 @@ export const PARTY_LOGOS = {
 };
 
 // Hamilton/restos mayores: la suma entera es exacta, también con un solo escaño libre.
-export function allocateParliament(ownSeats) {
+export function allocateParliament(ownSeats, weights) {
   if (!Number.isInteger(ownSeats) || ownSeats < 0 || ownSeats > 350) throw new Error('Número de escaños inválido.');
   const remaining = 350 - ownSeats;
+  const total = weights ? PARTIES.reduce((sum, party) => sum + weights[party.id], 0) : 350;
   const parties = PARTIES.map((party, index) => {
-    const numerator = remaining * party.seats;
-    return { ...party, seats: Math.floor(numerator / 350), remainder: numerator % 350, index };
+    const numerator = remaining * (weights ? weights[party.id] : party.seats);
+    return { ...party, seats: Math.floor(numerator / total), remainder: numerator % total, index };
   });
   const extra = remaining - parties.reduce((sum, party) => sum + party.seats, 0);
   const ranked = [...parties].sort((a, b) => b.remainder - a.remainder || a.index - b.index);
   for (let i = 0; i < extra; i++) ranked[i].seats++;
   return [...parties.map(({ remainder, index, ...party }) => party),
-    { id: 'player', name: 'Tu partido', seats: ownSeats, color: '#ffffff' }];
+    { id: 'player', name: 'Tu partido', seats: ownSeats, color: PLAYER_COLOR }];
+}
+
+export const ELECTION_ISSUES = Object.freeze({
+  households: 'Situación de los hogares',
+  employment: 'Desempleo',
+  debt: 'Deuda pública',
+  services: 'Servicios públicos',
+  cohesion: 'Cohesión social',
+  climate: 'Transición ecológica',
+  technology: 'Actividad tecnológica',
+  defense: 'Industria de defensa',
+  agriculture: 'Agricultura',
+  industry: 'Industria',
+  tourism: 'Turismo',
+  energy: 'Energía',
+  construction: 'Construcción',
+  transport: 'Transporte',
+});
+
+// Afinidades ficticias para repartir la oposición simulada, no perfiles de votantes reales.
+const OPPOSITION_PROFILES = {
+  pp: { debt: .8, services: -.3, cohesion: -.2, technology: .5, construction: .4, tourism: .3 },
+  psoe: { households: .4, employment: .5, debt: -.2, services: .7, cohesion: .4, climate: .3, energy: .4, transport: .4 },
+  vox: { households: .5, debt: .2, services: -.3, cohesion: -.6, climate: -.5, defense: .8, agriculture: .7 },
+  erc: { services: .3, cohesion: .7, climate: .4, technology: .5, transport: .6 },
+  frente: { households: .8, employment: .6, debt: -.5, services: .9, cohesion: .5, climate: .8, energy: .6 },
+  bildu: { households: .7, employment: .5, debt: -.4, services: .8, cohesion: .7, climate: .6, industry: .6 },
+  junts: { debt: .5, cohesion: .5, technology: .7, industry: .6 },
+  aa: { households: .9, employment: .7, debt: -.4, services: .7, cohesion: .5, agriculture: .7, tourism: .5 },
+  compromis: { households: .5, services: .6, cohesion: .5, climate: .8, agriculture: .6, transport: .7 },
+  bng: { households: .6, employment: .5, services: .6, cohesion: .6, agriculture: .7, industry: .5 },
+  pnv: { debt: .5, cohesion: .4, industry: .9, technology: .5 },
+  cc: { services: .3, cohesion: .4, tourism: .9, transport: .7 },
+  upn: { debt: .5, climate: -.2, agriculture: .8, industry: .3 },
+};
+
+export function simulateOpposition(stats, groups, sectors) {
+  const households = Object.entries(HOUSEHOLDS)
+    .reduce((sum, [id, { weight }]) => {
+      const group = groups[id];
+      return sum + weight * ((100 - group.approval) * 0.4 +
+        (100 - group.security) * 0.4 + (100 - group.income / 500) * 0.2);
+    }, 0);
+  const pressures = {
+    households,
+    employment: stats.unemployment * 2.5,
+    debt: (stats.debt - 20) / 2,
+    services: 100 - stats.services,
+    cohesion: 100 - stats.cohesion,
+    climate: 100 - stats.climate,
+  };
+  const baseline = { households: 53, employment: 28, debt: 42, services: 42, cohesion: 45, climate: 50 };
+  for (const [id, activity] of Object.entries(sectors)) pressures[id] = Math.max(0, SECTOR_BASE - activity) * 2;
+  const weights = Object.fromEntries(PARTIES.map(party => {
+    const response = Object.entries(OPPOSITION_PROFILES[party.id]).reduce(
+      (sum, [issue, affinity]) => sum + affinity * (pressures[issue] - (baseline[issue] ?? 0)) / 100, 0);
+    return [party.id, Math.max(1, Math.min(100000,
+      Math.round(party.seats * 100 * Math.max(0.25, 1 + response))))];
+  }));
+  const issues = Object.keys(ELECTION_ISSUES)
+    .sort((a, b) => pressures[b] - pressures[a])
+    .slice(0, 3);
+  return { weights, issues };
 }
 
 export function tallyInvestiture(chamber, votes) {

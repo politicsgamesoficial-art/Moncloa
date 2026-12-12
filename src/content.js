@@ -34,6 +34,7 @@ export const DECISIONS = [
       option('health-contract', 'Concertar intervenciones con centros privados', 'Los conciertos compran intervenciones a clínicas privadas para reducir demoras rápidamente, aunque cuestan recursos públicos y generan disputas sobre la capacidad del sistema público.', { services: 3, approval: 2, debt: 0.8, cohesion: -2, seats: -3 }, null, 'Reduce listas de espera a corto plazo.', 'La coalición se divide y los conciertos cuestan dinero.', { low: { approval: 1, income: 0, security: 1 }, middle: { approval: 1, income: 0, security: 1 }, high: { approval: 1, income: 0, security: 0 } }),
       option('health-digital', 'Reorganizar la asistencia y digitalizar las citas', 'La reorganización de agendas y la digitalización de citas requieren adaptación de profesionales y pacientes; sus beneficios aparecen más tarde y parte de la población encontrará barreras.', { debt: 0.5, trust: 1, approval: -1 }, later(2, { services: 5, approval: 2 }, 'La nueva gestión de citas reduce demoras en atención primaria.'), 'Mejora la gestión de citas con el tiempo.', 'La espera inicial y la adaptación digital generan rechazo.', { low: { approval: -1, income: 0, security: -1 }, middle: { approval: 0, income: 0, security: 0 }, high: { approval: 1, income: 0, security: 0 } }),
       option('health-alternative', 'Financiar equipos móviles y atención domiciliaria', 'Equipos compartidos entre municipios atenderán a pacientes frágiles en sus domicilios y zonas aisladas; el despliegue consume recursos y deja menos margen para ampliar hospitales.', {"services":4,"debt":1.1,"cohesion":2,"approval":1}, null, 'Acerca la atención a pacientes con movilidad reducida.', 'Su despliegue exige gasto y desplaza recursos hospitalarios.', { low: { approval: 2, income: 0, security: 2 }, middle: { approval: 1, income: 0, security: 1 }, high: { approval: 0, income: 0, security: 0 } }),
+      option('health-cuts', 'Reducir contrataciones y prestaciones sanitarias', 'La contención de plantillas y prestaciones reduce el gasto sanitario, pero prolonga las esperas y debilita la atención pública.', { debt: -1.2, services: -5, approval: -3, unemployment: 0.2 }, null, 'Reduce las necesidades de financiación.', 'Deteriora la atención y el empleo sanitario.', { low: { approval: -3, income: -10, security: -3 }, middle: { approval: -2, income: -5, security: -2 }, high: { approval: -1, income: 0, security: -1 } }),
     ],
   },
   {
@@ -193,13 +194,15 @@ export const DECISIONS = [
   },
   {
     id: 'budget', category: 'Presupuestos', title: 'Las cuentas no se aprueban solas.',
-    brief: 'Tus socios exigen inversiones territoriales para apoyar los Presupuestos. Sin acuerdo, el Gobierno tendrá que prorrogar las cuentas.',
-    context: 'El respaldo parlamentario tiene un precio político y presupuestario.',
+    brief: 'El Gobierno debe decidir cómo financiar sus prioridades y reunir los apoyos necesarios para las cuentas.',
+    context: 'Cada fórmula presupuestaria tiene consecuencias políticas y económicas.',
     options: [
-      option('budget-pact', 'Negociar inversiones con los socios', 'Las inversiones territoriales aseguran votos para aprobar las cuentas y sostener la mayoría, pero elevan la deuda y suscitan críticas de regiones que reciben menos.', { seats: 8, debt: 1.5, cohesion: -2, approval: -1 }, null, 'Asegura apoyo parlamentario para los presupuestos.', 'Eleva la deuda y provoca agravios territoriales.', { low: { approval: 0, income: 0, security: 0 }, middle: { approval: 0, income: 0, security: 0 }, high: { approval: 0, income: 0, security: 0 } }),
+      { ...option('budget-majority', 'Aprobar las cuentas con los apoyos disponibles', 'El Gobierno presenta unas cuentas que financian servicios y prioridades públicas con los apoyos parlamentarios disponibles, sin exigir concesiones adicionales.', { debt: 1, services: 3, approval: 1 }, null, 'Financia servicios y da continuidad a las prioridades.', 'Aumenta las necesidades de financiación.', { low: { approval: 2, income: 10, security: 2 }, middle: { approval: 1, income: 5, security: 1 }, high: { approval: 0, income: 0, security: 0 } }), requiresMajority: true },
+      option('budget-pact', 'Negociar inversiones con otros partidos', 'Las inversiones territoriales suman votos a la propuesta, pero elevan la deuda y suscitan críticas de regiones que reciben menos.', { seats: 8, debt: 1.5, cohesion: -2, approval: -1 }, null, 'Amplía el respaldo parlamentario para las cuentas.', 'Eleva la deuda y provoca agravios territoriales.', { low: { approval: 0, income: 0, security: 0 }, middle: { approval: 0, income: 0, security: 0 }, high: { approval: 0, income: 0, security: 0 } }),
       option('budget-broad', 'Buscar un acuerdo transversal con reglas comunes', 'Un acuerdo transversal fija reglas comunes y aporta estabilidad institucional, aunque obliga al Gobierno a renunciar a parte de su programa para atraer otros apoyos.', { seats: 4, trust: 4, approval: -2, services: 1 }, null, 'Refuerza la confianza y amplía apoyos.', 'Obliga a renunciar a medidas del programa.', { low: { approval: -1, income: 0, security: 0 }, middle: { approval: -1, income: 0, security: 0 }, high: { approval: 0, income: 0, security: 0 } }),
-      option('budget-extend', 'Prorrogar el presupuesto y evitar concesiones', 'Prorrogar las cuentas evita nuevas concesiones y contiene parte del gasto, pero deja partidas desactualizadas y reduce servicios y apoyos para gobernar.', { debt: -0.8, seats: -6, services: -3, trust: -2 }, null, 'Contiene el gasto presupuestario inmediato.', 'Deteriora servicios y reduce la mayoría parlamentaria.', { low: { approval: -2, income: 0, security: -2 }, middle: { approval: -1, income: 0, security: -1 }, high: { approval: 0, income: 0, security: 0 } }),
+      option('budget-extend', 'Prorrogar las cuentas vigentes', 'Prorrogar las cuentas evita aprobar un nuevo presupuesto y contiene parte del gasto, pero deja partidas desactualizadas y reduce servicios y apoyos para gobernar.', { debt: -0.8, seats: -6, services: -3, trust: -2 }, null, 'Contiene el gasto presupuestario inmediato.', 'Deteriora servicios y reduce apoyos parlamentarios.', { low: { approval: -2, income: 0, security: -2 }, middle: { approval: -1, income: 0, security: -1 }, high: { approval: 0, income: 0, security: 0 } }),
       option('budget-alternative', 'Pactar presupuestos temporales con revisión semestral', 'Un acuerdo limitado financiará servicios esenciales durante seis meses y someterá nuevas inversiones a revisión parlamentaria; mantiene margen de negociación, pero retrasa proyectos ambiciosos.', {"seats":2,"services":1,"trust":2,"debt":0.5}, null, 'Evita una prórroga completa de las cuentas.', 'Retrasa inversiones y exige nuevas negociaciones.', { low: { approval: 1, income: 0, security: 1 }, middle: { approval: 0, income: 0, security: 0 }, high: { approval: 0, income: 0, security: 0 } }),
+      option('budget-cuts', 'Congelar partidas no iniciadas ni comprometidas', 'Con las cuentas vigentes se congelan partidas no iniciadas ni comprometidas para contener el gasto, a costa de retrasar proyectos y actividad.', { debt: -1.4, growth: -0.3, services: -2, approval: -2 }, null, 'Reduce la necesidad de nueva deuda.', 'Retrasa proyectos y debilita servicios y actividad.', { low: { approval: -2, income: -10, security: -2 }, middle: { approval: -1, income: -5, security: -1 }, high: { approval: -1, income: -5, security: 0 } }),
     ],
   },
   {
@@ -211,6 +214,7 @@ export const DECISIONS = [
       option('technology-business', 'Ofrecer incentivos a la inversión tecnológica', 'Los incentivos fiscales atraen inversión tecnológica y actividad empresarial, aunque consumen recursos públicos y pueden concentrar beneficios en empresas y profesionales mejor situados.', { growth: 0.4, debt: 0.8, cohesion: -2 }, null, 'Estimula la inversión tecnológica privada.', 'Concentra beneficios y cuesta recursos fiscales.', { low: { approval: -1, income: 0, security: -1 }, middle: { approval: 1, income: 5, security: 0 }, high: { approval: 2, income: 30, security: 1 } }),
       option('technology-rules', 'Priorizar derechos y supervisión de la IA', 'La supervisión de inteligencia artificial protege derechos y mejora la confianza en su uso, pero exige controles que pueden ralentizar inversiones y despliegues empresariales.', { trust: 5, cohesion: 2, growth: -0.1, seats: 1 }, null, 'Refuerza garantías y supervisión de la IA.', 'Los controles ralentizan parte de la implantación.', { low: { approval: 1, income: 0, security: 1 }, middle: { approval: 1, income: 0, security: 1 }, high: { approval: -1, income: -5, security: 0 } }),
       option('technology-alternative', 'Crear centros públicos de transferencia tecnológica para pymes', 'Centros compartidos ayudarán a pequeñas empresas a aplicar investigación y herramientas digitales con formación; su financiación cuesta y los beneficios no llegan inmediatamente.', {"debt":1,"services":2,"cohesion":2}, later(2, {"growth":0.3,"unemployment":-0.2}, 'Las pymes incorporan tecnologías desarrolladas con los centros compartidos.'), 'Acerca innovación y formación a pequeñas empresas.', 'Los centros cuestan y tardan en generar resultados.', { low: { approval: 1, income: 5, security: 1 }, middle: { approval: 1, income: 10, security: 1 }, high: { approval: 1, income: 10, security: 0 } }),
+      option('technology-cuts', 'Reducir subvenciones y contratos de investigación', 'La reducción de ayudas y contratos científicos contiene el gasto, pero perjudica al empleo investigador y retrasa la innovación.', { debt: -0.8, growth: -0.2, unemployment: 0.2, trust: -2 }, null, 'Contiene la financiación pública de ciencia.', 'Reduce empleo investigador y actividad tecnológica.', { low: { approval: -1, income: -5, security: -1 }, middle: { approval: -2, income: -15, security: -2 }, high: { approval: -1, income: -10, security: -1 } }),
     ],
   },
   {
@@ -257,6 +261,7 @@ export const DECISIONS = [
       option('defense-gradual', 'Pactar una senda gradual con los aliados', 'Una senda gradual permite planificar aumentos de defensa y cumplir hitos con aliados, aunque compromete gasto futuro y no elimina las discrepancias políticas.', { trust: 3, debt: 0.7, seats: -1 }, null, 'Da previsibilidad a los compromisos de defensa.', 'Compromete recursos y genera fricciones parlamentarias.', { low: { approval: 0, income: 0, security: 0 }, middle: { approval: 0, income: 0, security: 0 }, high: { approval: 0, income: 0, security: 0 } }),
       option('defense-civil', 'Priorizar diplomacia, cooperación y protección civil', 'La diplomacia, la cooperación y la protección civil reciben prioridad presupuestaria, mejorando capacidades civiles pero generando desacuerdos con aliados que esperan más gasto militar.', { services: 3, cohesion: 2, debt: 0.6, trust: -2, seats: 2 }, null, 'Refuerza cooperación y protección civil.', 'Genera fricción con algunos aliados.', { low: { approval: 1, income: 0, security: 1 }, middle: { approval: 1, income: 0, security: 1 }, high: { approval: 0, income: 0, security: 0 } }),
       option('defense-alternative', 'Compartir compras y mantenimiento de defensa con socios europeos', 'Las adquisiciones y el mantenimiento conjuntos buscarán reducir duplicidades industriales y reforzar la cooperación europea; requieren aportaciones públicas y limitan la autonomía de compra nacional.', {"debt":0.8,"trust":2,"growth":0.1,"seats":-2}, null, 'Reduce duplicidades mediante compras compartidas.', 'Compromete gasto y limita decisiones nacionales.', { low: { approval: 0, income: 0, security: 0 }, middle: { approval: 0, income: 0, security: 0 }, high: { approval: 1, income: 5, security: 0 } }),
+      option('defense-cuts', 'Reducir pedidos y gasto de defensa', 'Se reducen pedidos presupuestados de defensa para contener el gasto; los proveedores industriales y sus trabajadores pierden actividad.', { debt: -1, growth: -0.1, unemployment: 0.3, trust: -1 }, null, 'Reduce las necesidades de financiación.', 'Debilita la actividad y el empleo de proveedores.', { low: { approval: -1, income: -10, security: -1 }, middle: { approval: -1, income: -10, security: -1 }, high: { approval: -1, income: -15, security: 0 } }),
     ],
   },
   {
@@ -309,7 +314,7 @@ const orientations = [
   [-25, 30, 'Servicios y garantías públicas', 'rail-local rail-fares justice-staff security-local security-justice digital-hybrid digital-train technology-public research territory'],
   [-20, 45, 'Derechos y regulación', 'technology-rules tourism-limit agriculture-chain transparency'],
   [-30, 15, 'Redistribución fiscal', 'tax-progressive tax-alternative pensions-index'],
-  [-10, 20, 'Acuerdo social', 'labor-pact pensions-reform pensions-alternative education-pact budget-broad territorial-common flood-coordinate'],
+  [-10, 20, 'Acuerdo social', 'labor-pact pensions-reform pensions-alternative education-pact budget-broad budget-majority territorial-common flood-coordinate'],
   [5, 25, 'Cooperación institucional', 'migration-europe europe-time defense-alternative'],
   [20, 10, 'Integración europea con disciplina fiscal', 'europe-reform'],
   [-20, 35, 'Inversión europea para la transición', 'europe-alternative'],
@@ -336,6 +341,8 @@ const orientations = [
   [-20, 35, 'Diplomacia y protección civil', 'defense-civil'],
   [0, -20, 'Confrontación institucional', 'justice-confront'],
   [0, 15, 'Prevención y seguros', 'flood-alternative'],
+  [40, -10, 'Contención presupuestaria', 'budget-cuts health-cuts technology-cuts'],
+  [10, 20, 'Contención del gasto de defensa', 'defense-cuts'],
 ];
 
 const policies = new Map([...DECISIONS.flatMap(decision => decision.options), ...REFORMS].map(item => [item.id, item]));
@@ -374,6 +381,11 @@ const budgetPriorities = [
   [{ social: 2, defense: -1 }, 'defense-civil'],
   [{ social: 3 }, 'care-network care-leave care-alternative'],
   [{ administration: 2, social: 1 }, 'digital-hybrid'],
+  [{ health: 1, education: 1, social: 1 }, 'budget-majority'],
+  [{ infrastructure: -2, administration: -1 }, 'budget-cuts'],
+  [{ health: -3 }, 'health-cuts'],
+  [{ defense: -3 }, 'defense-cuts'],
+  [{ education: -2, administration: -1 }, 'technology-cuts'],
 ];
 for (const [budget, ids] of budgetPriorities) {
   for (const id of ids.split(' ')) policies.get(id).budget = { ...budget };
@@ -404,3 +416,52 @@ for (const [id, kind, locations, places] of works) {
   item.description += ` Las obras se realizan en ${places}.`;
   if (!item.delayed) item.delayed = later(2, { trust: 1 }, `Finalizan las obras de ${kind} en ${places}.`);
 }
+
+// Deltas de actividad sectorial sobre índices de base 100, no porcentajes del PIB.
+const sectorPolicies = [
+  [{ construction: 3 }, 'housing-public housing-market housing-alternative rail-fast flood-fast'],
+  [{ construction: -2 }, 'budget-cuts'],
+  [{ technology: 5 }, 'technology-business'],
+  [{ technology: -5 }, 'technology-cuts'],
+  [{ technology: -2 }, 'technology-rules'],
+  [{ technology: 2 }, 'technology-public technology-alternative digital-automate'],
+  [{ defense: 5, industry: 2 }, 'defense-increase'],
+  [{ defense: 2 }, 'defense-gradual defense-alternative'],
+  [{ defense: -5, industry: -2 }, 'defense-cuts'],
+  [{ agriculture: 3 }, 'agriculture-green agriculture-rules agriculture-alternative water-transfer'],
+  [{ agriculture: -4 }, 'water-limits'],
+  [{ agriculture: 2 }, 'water-alternative'],
+  [{ industry: 5 }, 'industry-rescue industry-alternative industry-public'],
+  [{ industry: -4 }, 'industry-training'],
+  [{ industry: -2 }, 'industry-convert'],
+  [{ tourism: -4 }, 'tourism-limit'],
+  [{ tourism: 5 }, 'tourism-promote'],
+  [{ tourism: -2 }, 'tourism-tax'],
+  [{ tourism: 3 }, 'tourism-alternative'],
+  [{ energy: 2 }, 'energy-subsidy energy-renewable energy-alternative'],
+  [{ transport: 4 }, 'rail-local rail-fares rail-alternative'],
+  [{ construction: 2, energy: 2 }, 'europe-alternative'],
+];
+for (const [sectorEffects, ids] of sectorPolicies) {
+  for (const id of ids.split(' ')) policies.get(id).sectorEffects = { ...sectorEffects };
+}
+
+const delayedSectors = [
+  [{ construction: 4 }, 'housing-public housing-alternative'],
+  [{ energy: 5 }, 'energy-renewable green'],
+  [{ energy: 3 }, 'energy-alternative'],
+  [{ transport: 5 }, 'rail-fast'],
+  [{ technology: 5 }, 'research'],
+  [{ technology: 3 }, 'technology-public technology-alternative'],
+  [{ industry: 5 }, 'industry-convert'],
+];
+for (const [sectorEffects, ids] of delayedSectors) {
+  for (const id of ids.split(' ')) policies.get(id).delayed.sectorEffects = { ...sectorEffects };
+}
+
+EVENTS[0].sectorEffects = { agriculture: -5 };
+EVENTS[1].sectorEffects = { industry: 4 };
+EVENTS[2].delayed.sectorEffects = { construction: 2, technology: 2 };
+EVENTS[3].sectorEffects = { energy: -3, industry: -2 };
+EVENTS[4].sectorEffects = { tourism: 5, transport: 2 };
+EVENTS[5].sectorEffects = { industry: -5 };

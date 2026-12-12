@@ -9,6 +9,7 @@ const files = new Map([
   ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
   ['/src/app.js', ['src/app.js', 'text/javascript; charset=utf-8']],
   ['/src/engine.js', ['src/engine.js', 'text/javascript; charset=utf-8']],
+  ['/src/economy.js', ['src/economy.js', 'text/javascript; charset=utf-8']],
   ['/src/content.js', ['src/content.js', 'text/javascript; charset=utf-8']],
   ['/src/politics.js', ['src/politics.js', 'text/javascript; charset=utf-8']],
   ['/src/geography.js', ['src/geography.js', 'text/javascript; charset=utf-8']],

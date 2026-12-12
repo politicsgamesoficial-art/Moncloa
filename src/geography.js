@@ -44,13 +44,23 @@ export function mapMarkers(projects = []) {
   return markers;
 }
 
-function markerIcon(kind) {
-  const type = String(kind).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  if (/vivienda|housing/.test(type)) return '<path d="M-4 0 0-4 4 0 M-3-1 V4 H3 V-1 M-1 4 V1 H1 V4"/>';
-  if (/agua|water/.test(type)) return '<path d="M0-5 C-1-3-4 0-4 2 A4 4 0 0 0 4 2 C4 0 1-3 0-5 Z"/>';
-  if (/tren|ferrocarril|rail/.test(type)) return '<path d="M-3-4 H3 V2 H-3 Z M-3-1 H3 M-2 2-4 5 M2 2 4 5 M-2 4 H2"/>';
-  if (/energia|energy|electri/.test(type)) return '<path d="M1-5 -3 1 H0 L-1 5 4-2 H1 Z"/>';
-  return '<path d="M-4 0 H4 M0-4 V4"/>';
+const INFRASTRUCTURE_TYPES = [
+  { label: 'Vivienda', match: /vivienda|housing/, path: 'M-4 0 0-4 4 0 M-3-1 V4 H3 V-1 M-1 4 V1 H1 V4' },
+  { label: 'Agua', match: /agua|water|desala|regadio|inundacion/, path: 'M0-5 C-1-3-4 0-4 2 A4 4 0 0 0 4 2 C4 0 1-3 0-5 Z' },
+  { label: 'Ferrocarril', match: /tren|ferrocarril|rail/, path: 'M-3-4 H3 V2 H-3 Z M-3-1 H3 M-2 2-4 5 M2 2 4 5 M-2 4 H2' },
+  { label: 'Energía', match: /energi|energet|electri|renovabl|generacion comunitaria/, path: 'M1-5 -3 1 H0 L-1 5 4-2 H1 Z' },
+  { label: 'Otras obras', path: 'M-4 0 H4 M0-4 V4' },
+];
+
+function markerIcon(path) {
+  return `<g class="infrastructure-icon" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></g>`;
+}
+
+const legendSymbol = content => `<svg viewBox="-8 -8 16 16" aria-hidden="true">${content}</svg>`;
+
+export function mapLegend() {
+  const statusKey = (status, label) => `<li>${legendSymbol(`<g class="infrastructure-marker" data-status="${status}"><circle r="6"/></g>`)}${label}</li>`;
+  return `<div class="map-legend"><h3>Leyenda del mapa</h3><ul aria-label="Localidades y estado de las obras"><li>${legendSymbol('<circle class="map-city" r="2.8"/>')}Localidad</li>${statusKey('pending', 'En obra')}${statusKey('completed', 'Terminada')}</ul><ul aria-label="Tipos de obra">${INFRASTRUCTURE_TYPES.map(({ label, path }) => `<li>${legendSymbol(markerIcon(path))}${label}</li>`).join('')}</ul></div>`;
 }
 
 export function mapSvg(id, projects = []) {
@@ -59,7 +69,9 @@ export function mapSvg(id, projects = []) {
   const markers = mapMarkers(projects).map(({ project, location, x, y }) => {
     const status = project.status === 'completed' ? 'completed' : 'pending';
     const description = `${project.name || project.id} — ${LOCATIONS[location].label} — ${status === 'completed' ? 'terminado' : 'en obra'}`;
-    return `<g class="infrastructure-marker" data-project="${escape(project.id)}" data-location="${escape(location)}" data-status="${status}" data-kind="${escape(project.infrastructure.kind)}" transform="translate(${x} ${y})" role="img" tabindex="0" aria-label="${escape(description)}"><title>${escape(description)}</title><circle r="7"/><g class="infrastructure-icon" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">${markerIcon(project.infrastructure.kind)}</g></g>`;
+    const kind = String(project.infrastructure.kind).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const { path } = INFRASTRUCTURE_TYPES.find(type => !type.match || type.match.test(kind));
+    return `<g class="infrastructure-marker" data-project="${escape(project.id)}" data-location="${escape(location)}" data-status="${status}" data-kind="${escape(project.infrastructure.kind)}" transform="translate(${x} ${y})" role="img" tabindex="0" aria-label="${escape(description)}"><title>${escape(description)}</title><circle r="7"/>${markerIcon(path)}</g>`;
   }).join('');
   return `<svg id="${escape(id)}" class="spain-map" viewBox="0 0 500 420" role="group" aria-label="Mapa de España e infraestructuras"><title>España e infraestructuras</title><desc>Datos geográficos: Natural Earth, dominio público. Canarias se muestra en un recuadro; los indicadores son nacionales, no regionales.</desc><path class="map-border" d="M15 340 H200 V410 H15 Z"/><text class="map-label" x="21" y="353">Canarias</text>${outlines}${cities}${markers}</svg>`;
 }

@@ -22,12 +22,13 @@ test('la gráfica de una partida nueva muestra solo el valor inicial', () => {
   assert.doesNotMatch(chart, /NaN|undefined/);
 });
 
-test('el hemiciclo dibuja un punto por diputado con la cuota blanca exacta', () => {
+test('el hemiciclo dibuja un punto por diputado con la cuota marrón exacta', () => {
   for (const own of [0, 1, 175, 176, 349, 350]) {
     const svg = hemicycle(allocateParliament(own));
     assert.equal((svg.match(/<circle /g) || []).length, 350);
     assert.equal((svg.match(/data-party="player"/g) || []).length, own);
-    assert.equal((svg.match(/fill="#ffffff"/g) || []).length, own);
+    assert.equal((svg.match(/fill="#ae7955"/g) || []).length, own);
+    assert.match(svg, /Tu partido es marrón/);
     assert.doesNotMatch(svg, /NaN|undefined/);
   }
 });

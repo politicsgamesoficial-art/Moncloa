@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LOCATIONS, mapMarkers, mapSvg } from '../src/geography.js';
+import { LOCATIONS, mapMarkers, mapSvg, mapLegend } from '../src/geography.js';
 
 test('la posición relativa de las ciudades refleja la geografía y Canarias usa un recuadro', () => {
   assert.ok(LOCATIONS.coruna.x < LOCATIONS.barcelona.x);
@@ -28,6 +28,21 @@ test('las obras pendientes y terminadas conservan su ubicación y se separan', (
   assert.match(svg, /obra/i);
   assert.match(svg, /terminad/i);
   assert.doesNotMatch(svg, /data-project="c"/);
+});
+
+test('la leyenda utiliza los mismos símbolos de agua y energía que las obras', () => {
+  const projects = [
+    { id: 'a', name: 'Desalación', status: 'pending', infrastructure: { kind: 'desalación y reutilización', locations: ['murcia'] } },
+    { id: 'b', name: 'Renovables', status: 'completed', infrastructure: { kind: 'renovables y almacenamiento', locations: ['zaragoza'] } },
+  ];
+  const svg = mapSvg('mapa', projects);
+  const legend = mapLegend();
+  for (const [id, label] of [['a', 'Agua'], ['b', 'Energía']]) {
+    const [, marker] = svg.match(new RegExp(`data-project="${id}"[^>]*>.*?<path d="([^"]+)"`));
+    assert.ok(legend.includes(`<path d="${marker}"/></g></svg>${label}</li>`), label);
+  }
+  assert.match(legend, /En obra.*Terminada/s);
+  assert.match(legend, /Localidad/);
 });
 
 test('los textos y atributos externos no pueden inyectar elementos o atributos SVG', () => {

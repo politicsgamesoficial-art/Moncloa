@@ -32,6 +32,51 @@ test('las decisiones ofrecen alternativas ideológicas distintas y consecuencias
   }
 });
 
+test('los recortes ahorran deuda con costes diferenciados y las cuentas tienen una opción con mayoría', () => {
+  const cuts = ['budget', 'health', 'defense', 'technology'].map(id =>
+    DECISIONS.find(decision => decision.id === id).options.find(option => option.id === `${id}-cuts`));
+  for (const cut of cuts) {
+    assert.ok(cut.effects.debt < 0);
+    assert.ok(['services', 'approval', 'growth'].some(key => (cut.effects[key] ?? 0) < 0) || (cut.effects.unemployment ?? 0) > 0);
+    assert.ok(Object.values(cut.groupEffects).some(group => group.approval < 0 || group.income < 0 || group.security < 0));
+    assert.ok(cut.ideology);
+  }
+  assert.equal(new Set(cuts.map(cut => JSON.stringify(cut.effects))).size, 4);
+  assert.notEqual(cuts[0].requiresMajority, true);
+  assert.ok(cuts[1].budget.health < 0);
+  assert.ok(cuts[2].budget.defense < 0);
+  assert.ok(cuts[3].budget.education < 0);
+  const majority = DECISIONS.find(decision => decision.id === 'budget').options.find(option => option.id === 'budget-majority');
+  assert.equal(majority.requiresMajority, true);
+  assert.ok(majority.effects.debt > 0 && majority.effects.services > 0);
+  assert.ok(majority.ideology && majority.groupEffects);
+});
+
+test('la actividad sectorial diferencia políticas, recortes y proyectos terminados', () => {
+  const byId = id => [...options, ...REFORMS].find(item => item.id === id);
+  const valid = new Set(['technology', 'defense', 'agriculture', 'industry', 'tourism', 'energy', 'construction', 'transport']);
+  for (const item of [...options, ...REFORMS, ...EVENTS]) {
+    for (const sectorEffects of [item.sectorEffects, item.delayed?.sectorEffects].filter(Boolean)) {
+      for (const [sector, delta] of Object.entries(sectorEffects)) {
+        assert.ok(valid.has(sector) && Number.isFinite(delta) && delta !== 0);
+      }
+    }
+  }
+  assert.ok(byId('technology-business').sectorEffects.technology > 0);
+  assert.ok(byId('technology-cuts').sectorEffects.technology < 0);
+  assert.ok(byId('defense-cuts').sectorEffects.defense < 0);
+  assert.ok(byId('housing-public').delayed.sectorEffects.construction > 0);
+  assert.ok(byId('research').delayed.sectorEffects.technology > 0);
+  assert.ok(byId('tourism-limit').sectorEffects.tourism < 0);
+  assert.ok(byId('tourism-promote').sectorEffects.tourism > 0);
+  assert.ok(byId('water-limits').sectorEffects.agriculture < 0);
+  assert.ok(byId('rail-local').sectorEffects.transport > 0);
+  assert.ok(byId('energy-renewable').delayed.sectorEffects.energy > 0);
+  assert.ok(EVENTS.some(event => (event.sectorEffects?.agriculture ?? 0) < 0));
+  assert.ok(EVENTS.some(event => (event.sectorEffects?.industry ?? 0) < 0));
+  assert.ok(EVENTS.some(event => (event.sectorEffects?.tourism ?? 0) > 0));
+});
+
 test('perfil y obras tienen metadatos utilizables por el motor y el mapa', () => {
   const locations = new Set(['madrid', 'barcelona', 'valencia', 'seville', 'bilbao', 'zaragoza', 'malaga', 'murcia', 'valladolid', 'coruna', 'palma', 'tenerife', 'ceuta', 'melilla']);
   const sectors = new Set(['health', 'education', 'social', 'housing', 'infrastructure', 'defense', 'climate', 'administration']);

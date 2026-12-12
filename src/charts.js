@@ -88,7 +88,7 @@ export function hemicycle(chamber) {
     const p = positions[index++];
     return `<circle data-party="${esc(party.id)}" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.1" fill="${party.color}"><title>${esc(party.name)} · 1 escaño</title></circle>`;
   }).join('')).join('');
-  return `<svg class="hemicycle" viewBox="0 0 350 192" role="img" aria-label="Congreso de 350 diputados; cada punto es un escaño. Tu partido es blanco.">${dots}</svg>`;
+  return `<svg class="hemicycle" viewBox="0 0 350 192" role="img" aria-label="Congreso de 350 diputados; cada punto es un escaño. Tu partido es marrón.">${dots}</svg>`;
 }
 
 export function governmentMap(state, term) {

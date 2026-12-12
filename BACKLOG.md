@@ -8,7 +8,7 @@
 
 ## Decisiones de diseño
 
-- El hemiciclo contiene exactamente 350 diputados. El partido del jugador es blanco; los demás se reparten los escaños restantes mediante restos mayores, usando como referencia los resultados del Ministerio del Interior publicados por RTVE el 29 de noviembre de 2026. No se presupone que el jugador tenga la mitad.
+- El hemiciclo contiene exactamente 350 diputados. El partido del jugador es marrón. Los demás se reparten los escaños restantes por restos mayores: la primera cámara usa los resultados publicados por RTVE el 29 de noviembre de 2026; las siguientes responden a la sociedad y a la economía de la partida. No se presupone que el jugador tenga la mitad.
 - Distinguir escaños propios (solo cambian en elecciones), apoyos para reformas (pueden cambiar por pactos) y aprobación ciudadana. En segunda investidura basta con más síes que noes, no necesariamente 176 síes; permitir negociar votos y abstenciones de partidos concretos.
 - El presupuesto es un reparto simulado del gasto, no contabilidad oficial en euros. Sus porcentajes suman 100 y las medidas cambian sus prioridades.
 - La proyección de deuda usa las reglas económicas actuales y los proyectos ya comprometidos, sin anticipar decisiones ni crisis aleatorias; marcar claramente que es un escenario, no una predicción.
@@ -30,7 +30,7 @@
 - [x] 9. Mapa ideológico de cuatro polos al terminar cada legislatura, con histórico en el legado.
 - [x] 10. Silueta de España más realista, con Baleares, Canarias, Ceuta y Melilla.
 - [x] 11. Infraestructuras construidas visibles en las zonas donde se ejecutan.
-- [x] 12. Congreso con partidos reales y partido propio blanco; reparto proporcional para cualquier número de escaños propios.
+- [x] 12. Congreso con partidos reales y partido propio marrón; reparto proporcional para cualquier número de escaños propios.
 - [x] 13. Favicon inspirado en la fachada de La Moncloa y acorde con la identidad visual de la web.
 
 ## Plan de ejecución
@@ -79,9 +79,21 @@
 ## Identidad de la partida
 
 - [x] Pedir el nombre del partido ficticio y el nombre del presidente o presidenta antes del primer turno de cada partida.
-- [x] Mostrar ambos nombres en el despacho y el partido en el Congreso, sin cambiar el color blanco ni su cuota de escaños.
+- [x] Mostrar ambos nombres en el despacho y el partido en el Congreso, sin cambiar su cuota de escaños.
 - [x] Conservar los nombres al guardar, importar y cambiar de legislatura. Pedirlos al recuperar una partida antigua que no los tenga, sin reiniciarla.
 - [x] Elegir las siglas y un logo del catálogo al empezar. Mostrar ambos en el despacho y el Congreso y conservarlos al guardar; las partidas antiguas pueden completar el logo y las siglas sin perder su progreso.
+
+## Sociedad, economía y elecciones
+
+- [x] Mostrar una leyenda de localidades, tipos de obra y estado de las infraestructuras en ambos mapas de España.
+- [x] Calibrar la sociedad con hogares de renta baja, media y alta de la ECV: 30,4 %, 61,5 % y 8,1 %, respectivamente ([análisis de CaixaBank Research, rentas de 2023](https://www.caixabankresearch.com/sites/default/files/content/file/2025/09/03/34411/im09_25_07_ee_focus_8_es.pdf)). Usar esos pesos en la aprobación y separar la referencia estadística de los valores simulados.
+- [x] Mantener la referencia real del Congreso inicial; desde las primeras elecciones, repartir los escaños restantes según la situación del país, sin mover diputados entre elecciones ni modificar los 350 totales.
+- [x] Añadir alternativas de recorte con ahorro de deuda y contrapartidas en servicios, actividad y apoyo social.
+- [x] Dar seguimiento a tecnología, defensa, agricultura, industria, turismo, energía, construcción y transporte. Las medidas y los acontecimientos cambian su actividad e influyen en crecimiento, empleo y prioridades electorales.
+- [x] Adaptar los Presupuestos a la mayoría real de la partida: con apoyos suficientes, aprobar las cuentas no obliga a buscar socios.
+- [x] Representar el partido ficticio en marrón en los escaños y la leyenda, también al cargar una partida.
+
+**Comprobaciones:** reparto y negociación con la misma cámara tras guardar, recortes en temas distintos, sectores que suben o bajan por medidas y proyectos, y leyenda con obras en marcha y terminadas. No reconstruir datos sectoriales que no existían al guardar.
 
 ## Pendiente — cuentas y ranking
 

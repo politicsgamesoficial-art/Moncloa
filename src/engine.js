@@ -1,17 +1,14 @@
 import { DECISIONS, METRICS, REFORMS, EVENTS } from './content.js';
-import { allocateParliament, tallyInvestiture, INITIAL_BUDGET, BUDGET_SECTORS, PARTIES, PARTY_LOGOS, redistributeBudget } from './politics.js';
+import { allocateParliament, simulateOpposition, tallyInvestiture, ELECTION_ISSUES, INITIAL_BUDGET, BUDGET_SECTORS, PARTIES, PARTY_LOGOS, redistributeBudget } from './politics.js';
 import { LOCATIONS } from './geography.js';
+import { HOUSEHOLDS, SECTORS, SECTOR_BASE, SECTOR_MIN, SECTOR_MAX } from './economy.js';
 
 const TERMS = 16;
 const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
 const round = n => Math.round(n * 10) / 10;
 const decisionById = new Map(DECISIONS.map(item => [item.id, item]));
 const reformById = new Map(REFORMS.map(item => [item.id, item]));
-const GROUPS = {
-  low: { weight: .35, income: 1100, security: 38, participation: .65, exposure: 2 },
-  middle: { weight: .5, income: 2200, security: 62, participation: 1, exposure: 1.2 },
-  high: { weight: .15, income: 5200, security: 85, participation: 1.4, exposure: .4 },
-};
+const createSectors = () => Object.fromEntries(Object.keys(SECTORS).map(id => [id, SECTOR_BASE]));
 const STAGES = ['policy', 'delayed', 'economy', 'event', 'society'];
 
 function random(seed) {
@@ -62,6 +59,19 @@ function apply(stats, effects, factor = 1) {
   }
 }
 
+function applySectorEffects(stats, sectors, effects, factor = 1) {
+  if (!effects) return sectors;
+  const next = { ...sectors };
+  let weightedChange = 0;
+  for (const [id, delta] of Object.entries(effects)) {
+    next[id] = round(clamp(sectors[id] + delta * factor, SECTOR_MIN, SECTOR_MAX));
+    weightedChange += (next[id] - sectors[id]) * SECTORS[id].weight;
+  }
+  // Solo cuenta el cambio de actividad, una vez; el nivel no se vuelve a sumar cada trimestre.
+  if (weightedChange !== 0) apply(stats, { growth: weightedChange * .12 });
+  return next;
+}
+
 function difference(before, after) {
   const result = {};
   for (const key of Object.keys(METRICS)) {
@@ -76,7 +86,7 @@ function requirePlaying(state) {
 }
 
 function createGroups(stats) {
-  return Object.fromEntries(Object.entries(GROUPS).map(([key, group]) => [key, {
+  return Object.fromEntries(Object.entries(HOUSEHOLDS).map(([key, group]) => [key, {
     approval: stats.approval,
     income: group.income,
     security: round(clamp(group.security + (stats.services - 58) * .3 - (stats.unemployment - 11.2) * group.exposure, 0, 100)),
@@ -92,7 +102,7 @@ export function growthImpact(stats) {
     unemployment: -stats.growth * .06,
     debtGrowth, debtBase, debtServices,
     debtTotal: debtGrowth + debtBase + debtServices,
-    incomeRates: Object.fromEntries(Object.entries(GROUPS).map(([key, group]) => [key, stats.growth / 4 * group.participation])),
+    incomeRates: Object.fromEntries(Object.entries(HOUSEHOLDS).map(([key, group]) => [key, stats.growth / 4 * group.participation])),
   };
 }
 
@@ -107,7 +117,7 @@ function mergeGroupEffects(target, additions) {
 function updateGroups(previous, before, stats, effects, incomeRates = null) {
   let approval = 0;
   const groups = {};
-  for (const [key, config] of Object.entries(GROUPS)) {
+  for (const [key, config] of Object.entries(HOUSEHOLDS)) {
     const extra = effects?.[key] || {};
     const old = previous[key];
     groups[key] = {
@@ -126,6 +136,7 @@ function schedule(name, id, started, delayed, infrastructure) {
     id: `${id}-${started}`, name, started, due: started + delayed.turns,
     effects: delayed.effects, text: delayed.text,
     ...(delayed.groupEffects ? { groupEffects: delayed.groupEffects } : {}),
+    ...(delayed.sectorEffects ? { sectorEffects: delayed.sectorEffects } : {}),
     ...(infrastructure ? { infrastructure } : {}),
     status: 'pending', completedAt: null,
   };
@@ -138,7 +149,8 @@ export function createGame(seed = Date.now()) {
   const groups = createGroups(stats);
   return {
     version: 3, seed: nextSeed, term: 1, turn: 0, elapsed: 0,
-    ownSeats: stats.seats, budget: { ...INITIAL_BUDGET }, budgetSince: 0, policyLog: [],
+    ownSeats: stats.seats, opposition: null, budget: { ...INITIAL_BUDGET }, budgetSince: 0, policyLog: [],
+    sectors: createSectors(), sectorsSince: 0,
     status: 'playing', stats, groups, societySince: 0, deck, projects: [], reforms: [], reformUsed: false,
     quarterNotes: [], history: [], timeline: [{ turn: 0, stats: { ...stats }, groups }], election: null,
   };
@@ -173,7 +185,29 @@ export function nameGovernment(state, { partyName, presidentName, partyInitials,
 }
 
 export function getDecision(state) {
-  return state.status === 'playing' ? decisionById.get(state.deck[state.turn]) : null;
+  if (state.status !== 'playing') return null;
+  const decision = decisionById.get(state.deck[state.turn]);
+  if (decision.id !== 'budget') return decision;
+
+  const { ownSeats, stats: { seats } } = state;
+  const ownMajority = ownSeats >= 176;
+  const canPass = seats >= 176;
+  const context = canPass ? 'Puedes aprobar las cuentas sin buscar más votos. Pactar una propuesta más amplia o contener el gasto sigue siendo una elección política.'
+    : 'La partida exige 176 apoyos para aprobar unas cuentas nuevas. Puedes buscar más apoyos o mantener las cuentas vigentes.';
+  const brief = canPass
+    ? ownMajority
+      ? `Tu partido tiene mayoría absoluta con ${ownSeats} escaños propios y cuentas con ${seats} apoyos efectivos para los Presupuestos.`
+      : `Con ${ownSeats} escaños propios y ${seats} apoyos efectivos, ya tienes los votos necesarios para aprobar los Presupuestos.`
+    : `Tu partido tiene ${ownSeats} escaños propios, pero solo ${seats} apoyos efectivos para los Presupuestos.`;
+  return {
+    ...decision, brief, context,
+    title: canPass ? '¿Qué Presupuestos quieres aprobar?' : decision.title,
+    options: canPass ? decision.options : decision.options.filter(option => !option.requiresMajority),
+  };
+}
+
+export function getParliament(state) {
+  return allocateParliament(state.ownSeats, state.opposition?.weights);
 }
 
 export function electionForecast(state) {
@@ -192,10 +226,11 @@ export function passReform(state, reformId) {
   if (state.stats.seats < 176) throw new Error('Necesitas una mayoría de 176 escaños.');
   const stats = { ...state.stats };
   apply(stats, reform.effects);
+  const sectors = applySectorEffects(stats, state.sectors, reform.sectorEffects);
   const groups = updateGroups(state.groups, state.stats, stats, reform.groupEffects);
   const projects = reform.delayed ? [...state.projects, schedule(reform.name, reform.id, state.elapsed, reform.delayed, reform.infrastructure)] : state.projects;
   return {
-    ...state, stats, groups, projects, reformUsed: true, reforms: [...state.reforms, reformId],
+    ...state, stats, groups, sectors, projects, reformUsed: true, reforms: [...state.reforms, reformId],
     budget: redistributeBudget(state.budget, reform.budget),
     policyLog: [...state.policyLog, { id: reform.id, type: 'reform', term: state.term, turn: state.elapsed, ideology: reform.ideology }],
     quarterNotes: [...state.quarterNotes, `El Congreso aprueba «${reform.name}».`],
@@ -217,12 +252,14 @@ export function decide(state, optionId) {
   let seed = state.seed;
   let before = { ...stats };
   apply(stats, option.effects);
+  let sectors = applySectorEffects(stats, state.sectors, option.sectorEffects);
   mergeGroupEffects(groupEffects, option.groupEffects);
   breakdown.policy = difference(before, stats);
   before = { ...stats };
   const projects = state.projects.map(project => {
     if (project.status !== 'pending' || project.due > elapsed) return project;
     apply(stats, project.effects);
+    sectors = applySectorEffects(stats, sectors, project.sectorEffects);
     mergeGroupEffects(groupEffects, project.groupEffects);
     events.push(project.text);
     return { ...project, status: 'completed', completedAt: elapsed };
@@ -242,7 +279,9 @@ export function decide(state, optionId) {
     seed = roll.seed;
     const event = EVENTS[Math.floor(roll.value * EVENTS.length)];
     const mitigated = event.mitigator && stats[event.mitigator] >= 65;
-    apply(stats, event.effects, mitigated ? .5 : 1);
+    const factor = mitigated ? .5 : 1;
+    apply(stats, event.effects, factor);
+    sectors = applySectorEffects(stats, sectors, event.sectorEffects, factor);
     events.push(event.title + (mitigated ? ' La preparación del país amortigua el impacto.' : ''));
     if (event.delayed) projects.push(schedule(event.title, event.id || event.title, elapsed, event.delayed));
   }
@@ -252,6 +291,7 @@ export function decide(state, optionId) {
   breakdown.society = difference(before, stats);
   const changes = difference(state.stats, stats);
   let election = null;
+  let opposition = state.opposition;
   let status = 'playing';
   if (turn === TERMS) {
     const roll = random(seed);
@@ -260,11 +300,12 @@ export function decide(state, optionId) {
     const seats = clamp(forecast.seats + Math.floor(roll.value * 17) - 8, 0, 350);
     election = { seats, vote: forecast.vote, won: seats >= 176 ? true : null, term: state.term, votes: {} };
     status = seats >= 176 ? 'won' : 'investiture';
-    if (seats >= 176) election.investiture = tallyInvestiture(allocateParliament(seats), {});
+    opposition = simulateOpposition(stats, groups, sectors);
+    if (seats >= 176) election.investiture = tallyInvestiture(allocateParliament(seats, opposition.weights), {});
     events.push(`Elecciones: tu partido obtiene ${seats} escaños. ${seats >= 176 ? 'Consigues la reelección por mayoría absoluta.' : 'Se abre la negociación de investidura; puedes gobernar con apoyos o abstenciones.'}`);
   }
   return {
-    ...state, seed, turn, elapsed, stats, groups, projects, status, election, reformUsed: false, quarterNotes: [],
+    ...state, seed, turn, elapsed, stats, groups, sectors, projects, status, election, opposition, reformUsed: false, quarterNotes: [],
     ownSeats: election ? election.seats : state.ownSeats,
     budget: redistributeBudget(state.budget, option.budget),
     policyLog: [...state.policyLog, { id: option.id, type: 'decision', term: state.term, turn: elapsed, ideology: option.ideology }],
@@ -281,7 +322,7 @@ export function setInvestitureVote(state, partyId, vote) {
 
 export function resolveInvestiture(state) {
   if (state.status !== 'investiture') throw new Error('No hay una investidura pendiente.');
-  const investiture = tallyInvestiture(allocateParliament(state.election.seats), state.election.votes);
+  const investiture = tallyInvestiture(getParliament(state), state.election.votes);
   return { ...state, status: investiture.won ? 'won' : 'lost', election: { ...state.election, won: investiture.won, investiture } };
 }
 
@@ -300,12 +341,15 @@ export function nextTerm(state) {
 
 export function debtProjection(state) {
   const stats = { ...state.stats };
+  let sectors = state.sectors;
   const currentEnd = state.term * TERMS;
   const nextEnd = currentEnd + TERMS;
   const points = [{ turn: state.elapsed, debt: stats.debt }];
   for (let turn = state.elapsed + 1; turn <= nextEnd; turn++) {
     for (const project of state.projects) {
-      if (project.status === 'pending' && project.due === turn) apply(stats, project.effects);
+      if (project.status !== 'pending' || project.due !== turn) continue;
+      apply(stats, project.effects);
+      sectors = applySectorEffects(stats, sectors, project.sectorEffects);
     }
     apply(stats, { debt: growthImpact(stats).debtTotal });
     if (stats.debt > 130) apply(stats, { growth: -.1 });
@@ -348,18 +392,18 @@ function validEffects(effects) {
   return record(effects) && Object.entries(effects).every(([key, value]) => Object.hasOwn(METRICS, key) && finite(value) && Math.abs(value) <= 400);
 }
 function validGroups(groups) {
-  return record(groups) && Object.keys(GROUPS).every(key => {
+  return record(groups) && Object.keys(HOUSEHOLDS).every(key => {
     const item = groups[key];
     return record(item) && finite(item.approval) && item.approval >= 0 && item.approval <= 100 && finite(item.income) && item.income >= 0 && item.income <= 50000 && finite(item.security) && item.security >= 0 && item.security <= 100;
   });
 }
 function validGroupEffects(effects) {
   return effects === undefined || (record(effects) && Object.entries(effects).every(([key, group]) =>
-    Object.hasOwn(GROUPS, key) && record(group) && Object.entries(group).every(([metric, value]) =>
+    Object.hasOwn(HOUSEHOLDS, key) && record(group) && Object.entries(group).every(([metric, value]) =>
       ['approval', 'income', 'security'].includes(metric) && finite(value) && Math.abs(value) <= (metric === 'income' ? 10000 : 100))));
 }
 function validGrowth(report) {
-  return record(report) && ['growth', 'unemployment', 'debtGrowth', 'debtBase', 'debtServices', 'debtTotal'].every(key => finite(report[key]) && Math.abs(report[key]) <= 1000) && record(report.incomeRates) && Object.keys(GROUPS).every(key => finite(report.incomeRates[key]) && Math.abs(report.incomeRates[key]) <= 100);
+  return record(report) && ['growth', 'unemployment', 'debtGrowth', 'debtBase', 'debtServices', 'debtTotal'].every(key => finite(report[key]) && Math.abs(report[key]) <= 1000) && record(report.incomeRates) && Object.keys(HOUSEHOLDS).every(key => finite(report.incomeRates[key]) && Math.abs(report.incomeRates[key]) <= 100);
 }
 function validHistory(item, index) {
   if (!record(item) || item.turn !== index + 1 || !text(item.title) || !text(item.category) || !text(item.choice) || !validEffects(item.changes) || !Array.isArray(item.events) || !item.events.every(text)) return false;
@@ -373,8 +417,13 @@ function validHistory(item, index) {
   }
   return true;
 }
+function validSectorEffects(effects) {
+  return effects === undefined || (record(effects) && Object.entries(effects).every(([id, value]) =>
+    Object.hasOwn(SECTORS, id) && finite(value) && Math.abs(value) <= SECTOR_MAX - SECTOR_MIN));
+}
+
 function validProject(project, elapsed) {
-  return record(project) && validInfrastructure(project.infrastructure) && text(project.id) && project.id.length > 0 && text(project.name) && text(project.text) && int(project.started) && project.started <= elapsed && int(project.due) && project.due > project.started && project.due <= project.started + TERMS && validEffects(project.effects) && validGroupEffects(project.groupEffects) &&
+  return record(project) && validInfrastructure(project.infrastructure) && text(project.id) && project.id.length > 0 && text(project.name) && text(project.text) && int(project.started) && project.started <= elapsed && int(project.due) && project.due > project.started && project.due <= project.started + TERMS && validEffects(project.effects) && validGroupEffects(project.groupEffects) && validSectorEffects(project.sectorEffects) &&
     ((project.status === 'pending' && project.due > elapsed && project.completedAt === null) || (project.status === 'completed' && project.completedAt === project.due && project.due <= elapsed));
 }
 
@@ -402,6 +451,28 @@ function upgrade(state) {
     ...state, version: 3, ownSeats: legacyOwnSeats(state),
     budget: { ...INITIAL_BUDGET }, budgetSince: state.elapsed, policyLog: [],
   };
+}
+
+function validOpposition(opposition, elapsed) {
+  if (opposition == null) return true;
+  return elapsed >= TERMS && record(opposition) && record(opposition.weights) &&
+    Object.keys(opposition.weights).length === PARTIES.length && PARTIES.every(({ id }) => {
+      const weight = opposition.weights[id];
+      return int(weight) && weight > 0 && weight <= 100000;
+    }) && Array.isArray(opposition.issues) && opposition.issues.length === 3 &&
+    new Set(opposition.issues).size === 3 && opposition.issues.every(id => typeof id === 'string' && Object.hasOwn(ELECTION_ISSUES, id));
+}
+
+function validSectors(state) {
+  if (state.sectors === undefined && state.sectorsSince === undefined) return true;
+  return record(state.sectors) && int(state.sectorsSince) && state.sectorsSince <= state.elapsed &&
+    Object.keys(state.sectors).length === Object.keys(SECTORS).length &&
+    Object.keys(SECTORS).every(id => finite(state.sectors[id]) && state.sectors[id] >= SECTOR_MIN && state.sectors[id] <= SECTOR_MAX);
+}
+
+function initializeEconomy(state) {
+  if (state.sectors !== undefined) return state;
+  return { ...state, sectors: createSectors(), sectorsSince: state.elapsed, opposition: state.opposition ?? null };
 }
 
 function validPolitics(state) {
@@ -448,6 +519,7 @@ export function loadGame(raw) {
   if (!Array.isArray(state.quarterNotes) || !state.quarterNotes.every(text)) return null;
   if (!Array.isArray(state.history) || state.history.length !== state.elapsed || !state.history.every(validHistory)) return null;
   if (!Array.isArray(state.timeline) || state.timeline.length !== state.elapsed + 1 || !state.timeline.every((item, index) => record(item) && item.turn === index && validStats(item.stats) && (item.groups === undefined || validGroups(item.groups)))) return null;
+  if (!validOpposition(state.opposition, state.elapsed) || !validSectors(state)) return null;
   if (state.turn < TERMS) {
     if (state.status !== 'playing' || state.election !== null) return null;
   } else {
@@ -457,7 +529,7 @@ export function loadGame(raw) {
       if (result.won !== (result.seats >= 176) || state.status !== (result.won ? 'won' : 'lost')) return null;
     } else {
       if (!record(result.votes) || !Object.entries(result.votes).every(([id, vote]) => PARTIES.some(p => p.id === id) && ['yes', 'no', 'abstain'].includes(vote))) return null;
-      const tally = tallyInvestiture(allocateParliament(result.seats), result.votes);
+      const tally = tallyInvestiture(allocateParliament(result.seats, state.opposition?.weights), result.votes);
       if (state.status === 'investiture') {
         if (result.won !== null || result.seats >= 176 || result.investiture !== undefined) return null;
       } else {
@@ -468,10 +540,10 @@ export function loadGame(raw) {
   }
   if (state.version === 1) {
     if (!Array.isArray(state.pending) || !state.pending.every(item => record(item) && int(item.due) && item.due > state.elapsed && item.due <= state.elapsed + TERMS && validEffects(item.effects) && text(item.text))) return null;
-    return upgrade(migrateLegacy(state));
+    return initializeEconomy(upgrade(migrateLegacy(state)));
   }
   if (!validGroups(state.groups) || !int(state.societySince) || state.societySince > state.elapsed || Object.hasOwn(state, 'pending')) return null;
   if (!Array.isArray(state.projects) || !state.projects.every(project => validProject(project, state.elapsed)) || new Set(state.projects.map(project => project.id)).size !== state.projects.length) return null;
-  if (state.version === 2) return upgrade(state);
-  return validPolitics(state) ? state : null;
+  if (state.version === 2) return initializeEconomy(upgrade(state));
+  return validPolitics(state) ? initializeEconomy(state) : null;
 }
