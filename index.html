@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#10171e">
+  <meta name="referrer" content="no-referrer">
   <meta name="description" content="Toma las riendas del Gobierno de España en un simulador político ficticio. Cada decisión deja huella.">
   <title>La Moncloa — El poder de decidir</title>
   <link rel="stylesheet" href="styles.css">
@@ -30,8 +31,12 @@
   <div class="app-shell">
     <header class="topbar">
       <div class="breadcrumb"><span class="live-dot"></span> PRESIDENCIA DEL GOBIERNO <span class="breadcrumb-divider">/</span> <span id="header-term">LEGISLATURA 01</span></div>
-<button class="text-button" id="save-button">Guardar partida</button>
-      <div class="top-actions"><button class="text-button" id="help-button"><span aria-hidden="true">ⓘ</span> Cómo se juega</button><button class="outline-button" id="new-button"><span aria-hidden="true">↻</span> Nueva partida</button></div>
+      <div class="top-actions">
+        <button class="text-button" id="save-button">Guardar partida</button>
+        <button class="text-button" id="help-button"><span aria-hidden="true">ⓘ</span> Cómo se juega</button>
+        <button class="outline-button" id="account-button" aria-haspopup="dialog">Cuenta</button>
+        <button class="outline-button" id="new-button"><span aria-hidden="true">↻</span> Nueva partida</button>
+      </div>
     </header>
     <main id="main" tabindex="-1">
       <div id="storage-warning" class="storage-warning" role="status" hidden></div>
@@ -82,6 +87,20 @@
     </main>
   </div>
   <div class="toast" id="toast" role="status" hidden></div>
+  <dialog id="account-dialog" aria-labelledby="account-title">
+    <div class="dialog-body">
+      <p class="eyebrow">TU CUENTA</p>
+      <h2 id="account-title">Acceso a La Moncloa</h2>
+      <p id="account-identity" tabindex="-1">Estás jugando como invitado.</p>
+      <p>Puedes jugar sin cuenta. Iniciar sesión no sube tus partidas a la nube ni las hace competitivas.</p>
+      <p id="account-message" role="status"></p>
+      <div class="dialog-actions">
+        <button type="button" class="primary-button" id="account-sign-in" hidden disabled>Continuar con Google</button>
+        <button type="button" class="outline-button" id="account-sign-out" hidden>Cerrar sesión</button>
+        <form method="dialog"><button class="outline-button" autofocus>Seguir jugando</button></form>
+      </div>
+    </div>
+  </dialog>
   <dialog id="metric-dialog" aria-labelledby="metric-title"><div class="dialog-body"><p class="eyebrow">INDICADOR DEL PAÍS</p><h2 id="metric-title" tabindex="-1" autofocus></h2><div id="metric-detail"></div><form method="dialog"><button class="primary-button">Cerrar</button></form></div></dialog>
   <dialog id="help-dialog" aria-labelledby="help-title"><div class="dialog-body"><p class="eyebrow">BIENVENIDO A PRESIDENCIA</p><h2 id="help-title">No existe la decisión perfecta.</h2><p>Tu objetivo: gobernar España durante <strong>16 trimestres</strong> y obtener la <strong>confianza del Congreso</strong> para seguir en el poder: mayoría absoluta en primera votación o más síes que noes en segunda, con acuerdos y abstenciones.</p><ol class="help-steps"><li><strong>Lee, sopesa y firma.</strong> Elige una de las respuestas al dilema del trimestre, con orientaciones políticas y costes diferentes. Puedes cambiar de opinión antes de firmar.</li><li><strong>Mira más allá del efecto inmediato.</strong> La economía y sus sectores evolucionan, las inversiones maduran y cada año ocurre un acontecimiento externo.</li><li><strong>Construye una mayoría.</strong> Con 176 apoyos puedes aprobar una reforma adicional por trimestre. Tus acuerdos también tienen costes.</li><li><strong>Rinde cuentas.</strong> La aprobación, la confianza y la cohesión determinan tu estimación electoral. Las urnas añaden incertidumbre.</li></ol><p class="dialog-note">Los cambios se expresan en puntos del indicador. La deuda se mide en puntos de PIB. Tu partido es imaginario y marrón en el Congreso. La primera cámara toma como referencia los resultados reales; desde las primeras elecciones, el reparto rival y los acuerdos son simulados. No hay una ideología ganadora por defecto. Tu partida se guarda en este navegador; no se envía a ningún servidor.</p><form method="dialog"><button class="primary-button">Entrar en el despacho <span aria-hidden="true">→</span></button></form></div></dialog>
   <dialog id="save-dialog" aria-labelledby="save-title"><div class="dialog-body"><p class="eyebrow">TU PARTIDA LOCAL</p><h2 id="save-title">Guardar y recuperar</h2><p>La partida se guarda automáticamente en este navegador cuando es posible. También puedes guardar manualmente o descargar una copia JSON. Importar sustituye la partida actual solo al confirmar.</p><div class="save-actions"><button class="outline-button" id="save-now">Guardar ahora</button><button class="outline-button" id="export-save">Exportar JSON</button><label for="import-save">Importar partida JSON</label><input id="import-save" type="file" accept=".json,application/json"><p id="import-message" role="status"></p><button class="danger-button" id="confirm-import" disabled>Confirmar sustitución</button></div><form method="dialog"><button class="outline-button">Cerrar sin importar</button></form></div></dialog>

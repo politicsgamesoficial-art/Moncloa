@@ -4,6 +4,9 @@ import { tallyInvestiture, ELECTION_REFERENCE, ELECTION_ISSUES, BUDGET_SECTORS, 
 import { mapSvg, mapLegend, LOCATIONS } from './geography.js';
 import { budgetChart, debtChart, hemicycle, governmentMap, historicalChart } from './charts.js';
 import { HOUSEHOLDS, HOUSEHOLD_REFERENCE, SECTORS, SECTOR_BASE } from './economy.js';
+import { mountAccount } from './account.js';
+
+void mountAccount();
 
 const $ = selector => document.querySelector(selector);
 const STORAGE_KEY = 'la-moncloa-game-v2';
