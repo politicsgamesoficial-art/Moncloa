@@ -121,7 +121,8 @@ test('las métricas respetan sus límites incluso con medidas y crisis acumulada
   for (const index of [0, 1, 2, 3]) {
     let game = createGame(17);
     for (let turn = 0; turn < 16; turn++) {
-      game = decide(game, getDecision(game).options[index].id);
+      const { options } = getDecision(game);
+      game = decide(game, options[index % options.length].id);
       for (const [key, metric] of Object.entries(METRICS)) {
         assert.ok(Number.isFinite(game.stats[key]), key);
         assert.ok(game.stats[key] >= metric.min && game.stats[key] <= metric.max, key);

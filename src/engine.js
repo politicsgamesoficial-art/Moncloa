@@ -1,4 +1,5 @@
 import { DECISIONS, METRICS, REFORMS, EVENTS } from './content.js';
+import { SCANDALS } from './scandals.js';
 import { allocateParliament, simulateOpposition, tallyInvestiture, ELECTION_ISSUES, INITIAL_BUDGET, BUDGET_SECTORS, PARTIES, PARTY_LOGOS, redistributeBudget } from './politics.js';
 import { LOCATIONS } from './geography.js';
 import { HOUSEHOLDS, SECTORS, SECTOR_BASE, SECTOR_MIN, SECTOR_MAX } from './economy.js';
@@ -8,6 +9,10 @@ const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
 const round = n => Math.round(n * 10) / 10;
 const decisionById = new Map(DECISIONS.map(item => [item.id, item]));
 const reformById = new Map(REFORMS.map(item => [item.id, item]));
+const scandalById = new Map(SCANDALS.map(item => [item.id, item]));
+const SCANDAL_CHANCE = .7;
+const SCANDAL_TRUST_THRESHOLD = 40;
+const LEAK_DELAYS = [3, 4];
 const createSectors = () => Object.fromEntries(Object.keys(SECTORS).map(id => [id, SECTOR_BASE]));
 const STAGES = ['policy', 'delayed', 'economy', 'event', 'society'];
 
@@ -184,9 +189,50 @@ export function nameGovernment(state, { partyName, presidentName, partyInitials,
   return { ...(state ?? createGame()), identity };
 }
 
+function amplifyScandalLosses(effects) {
+  const amplified = {};
+  for (const [metric, delta] of Object.entries(effects)) amplified[metric] = delta < 0 ? delta * 1.5 : delta;
+  return amplified;
+}
+
+function scandalForQuarter(state, decision) {
+  const turn = state.elapsed + 1;
+  if (turn % 4 !== 3 || decision.repeatYears || decision.debtRelief || decision.id === 'budget' || decision.id === 'electric-grid') return null;
+  // Solo hay una oportunidad en T3. Una filtración del T3 anterior ocupa el cupo de este año.
+  if (state.history[turn - 4 - 1]?.scandalLeakDue !== undefined) return null;
+  // El sorteo del caso no consume la semilla de los acontecimientos ordinarios.
+  const roll = random(state.seed + Math.imul(turn, 0x9e3779b9)).value;
+  if (roll >= SCANDAL_CHANCE) return null;
+  const seen = new Set();
+  for (const { decisionId } of state.history) {
+    if (!scandalById.has(decisionId)) continue;
+    seen.add(decisionId);
+    if (seen.size === SCANDALS.length) return null;
+  }
+  const available = SCANDALS.filter(item => !seen.has(item.id));
+  const scandal = available[Math.floor(roll * available.length / SCANDAL_CHANCE)];
+  if (state.stats.trust >= SCANDAL_TRUST_THRESHOLD) return scandal;
+  return { ...scandal, options: scandal.options.map(option => ({ ...option, effects: amplifyScandalLosses(option.effects) })) };
+}
+
+function leakDueFrom(turn) {
+  const campaign = Math.ceil(turn / TERMS) * TERMS - 1;
+  return LEAK_DELAYS.includes(campaign - turn) ? campaign : turn + LEAK_DELAYS[0];
+}
+
+function scandalLeakingAt(history, turn) {
+  for (const delay of LEAK_DELAYS) {
+    const origin = history[turn - delay - 1];
+    if (origin?.scandalLeakDue === turn) return scandalById.get(origin.decisionId);
+  }
+  return null;
+}
+
 export function getDecision(state) {
   if (state.status !== 'playing') return null;
   const decision = decisionById.get(state.deck[state.turn]);
+  const scandal = scandalForQuarter(state, decision);
+  if (scandal) return scandal;
   if (decision.id !== 'budget') return decision;
 
   const { ownSeats, stats: { seats } } = state;
@@ -246,6 +292,8 @@ export function decide(state, optionId) {
   const stats = { ...state.stats };
   const elapsed = state.elapsed + 1;
   const turn = state.turn + 1;
+  const scandalLeakDue = option.risksLeak && random(state.seed + Math.imul(elapsed, 0x85ebca6b)).value < decision.leak.chance
+    ? leakDueFrom(elapsed) : undefined;
   const events = [...state.quarterNotes];
   const breakdown = {};
   const groupEffects = {};
@@ -285,6 +333,12 @@ export function decide(state, optionId) {
     events.push(event.title + (mitigated ? ' La preparación del país amortigua el impacto.' : ''));
     if (event.delayed) projects.push(schedule(event.title, event.id || event.title, elapsed, event.delayed));
   }
+  const exposed = scandalLeakingAt(state.history, elapsed);
+  if (exposed) {
+    const { effects, text } = exposed.leak;
+    apply(stats, stats.trust < SCANDAL_TRUST_THRESHOLD ? amplifyScandalLosses(effects) : effects);
+    events.push(`Filtración: «${exposed.title}». ${text}`);
+  }
   breakdown.event = difference(before, stats);
   before = { ...stats };
   const groups = updateGroups(state.groups, state.stats, stats, groupEffects, growthReport.incomeRates);
@@ -308,8 +362,12 @@ export function decide(state, optionId) {
     ...state, seed, turn, elapsed, stats, groups, sectors, projects, status, election, opposition, reformUsed: false, quarterNotes: [],
     ownSeats: election ? election.seats : state.ownSeats,
     budget: redistributeBudget(state.budget, option.budget),
-    policyLog: [...state.policyLog, { id: option.id, type: 'decision', term: state.term, turn: elapsed, ideology: option.ideology }],
-    history: [...state.history, { turn: elapsed, decisionId: decision.id, optionId: option.id, title: decision.title, category: decision.category, choice: option.label, changes, events, breakdown, growthReport }],
+    policyLog: decision.leak ? state.policyLog : [...state.policyLog, { id: option.id, type: 'decision', term: state.term, turn: elapsed, ideology: option.ideology }],
+    history: [...state.history, {
+      turn: elapsed, decisionId: decision.id, optionId: option.id, title: decision.title, category: decision.category,
+      choice: option.label, changes, events, breakdown, growthReport,
+      ...(scandalLeakDue === undefined ? {} : { scandalLeakDue }),
+    }],
     timeline: [...state.timeline, { turn: elapsed, stats: { ...stats }, groups }],
   };
 }
@@ -407,6 +465,8 @@ function validGrowth(report) {
 }
 function validHistory(item, index) {
   if (!record(item) || item.turn !== index + 1 || !text(item.title) || !text(item.category) || !text(item.choice) || !validEffects(item.changes) || !Array.isArray(item.events) || !item.events.every(text)) return false;
+  if (item.scandalLeakDue !== undefined && (item.turn % 4 !== 3 || item.scandalLeakDue !== leakDueFrom(item.turn) ||
+      !scandalById.get(item.decisionId)?.options.some(option => option.id === item.optionId && option.risksLeak))) return false;
   if (item.growthReport !== undefined && !validGrowth(item.growthReport)) return false;
   if (item.breakdown !== undefined) {
     if (!record(item.breakdown) || !STAGES.every(key => validEffects(item.breakdown[key]))) return false;
@@ -514,7 +574,8 @@ export function loadGame(raw) {
     if ((partyInitials !== undefined || partyLogo !== undefined) &&
         (!validPartyInitials(partyInitials) || !validPartyLogo(partyLogo))) return null;
   }
-  if (!Array.isArray(state.deck) || state.deck.length !== TERMS || new Set(state.deck).size !== TERMS || !state.deck.every(id => decisionById.has(id))) return null;
+  if (!Array.isArray(state.deck) || state.deck.length !== TERMS || new Set(state.deck).size !== TERMS ||
+      !state.deck.every((id, index) => decisionById.has(id) || (index < state.turn && scandalById.has(id)))) return null;
   if (!Array.isArray(state.reforms) || !state.reforms.every(id => reformById.has(id)) || new Set(state.reforms).size !== state.reforms.length || typeof state.reformUsed !== 'boolean') return null;
   if (!Array.isArray(state.quarterNotes) || !state.quarterNotes.every(text)) return null;
   if (!Array.isArray(state.history) || state.history.length !== state.elapsed || !state.history.every(validHistory)) return null;
