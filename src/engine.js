@@ -6,6 +6,7 @@ import { LOCATIONS } from './geography.js';
 import { HOUSEHOLDS, SECTORS, SECTOR_BASE, SECTOR_MIN, SECTOR_MAX } from './economy.js';
 
 const TERMS = 16;
+export const VICTORY_QUARTERS = 30 * 4;
 const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
 const round = n => Math.round(n * 10) / 10;
 const decisionById = new Map(DECISIONS.map(item => [item.id, item]));
@@ -13,6 +14,7 @@ const reformById = new Map(REFORMS.map(item => [item.id, item]));
 const scandalById = new Map(SCANDALS.map(item => [item.id, item]));
 const SCANDAL_CHANCE = .7;
 const SCANDAL_TRUST_THRESHOLD = 40;
+const SCANDAL_LEAK_PREFIX = 'Filtración: ';
 const LOW_TRUST_SCANDAL_FACTOR = 1.5;
 const LEAK_DELAYS = [3, 4];
 const createSectors = () => Object.fromEntries(Object.keys(SECTORS).map(id => [id, SECTOR_BASE]));
@@ -238,7 +240,7 @@ function scandalLeakingAt(history, turn) {
 function publishScandal(stats, events, { title, leak }, duringCampaign = false) {
   const trustFactor = stats.trust < SCANDAL_TRUST_THRESHOLD ? LOW_TRUST_SCANDAL_FACTOR : 1;
   apply(stats, leak.effects, trustFactor * (duringCampaign ? 1.5 : 1));
-  events.push(`Filtración: «${title}». ${leak.text}${duringCampaign ? ' En plena campaña, el impacto es mayor.' : ''}`);
+  events.push(`${SCANDAL_LEAK_PREFIX}«${title}». ${leak.text}${duringCampaign ? ' En plena campaña, el impacto es mayor.' : ''}`);
 }
 
 export function getDecision(state) {
@@ -269,9 +271,13 @@ export function getParliament(state) {
   return allocateParliament(state.ownSeats, state.opposition?.weights);
 }
 
-const nextElectionAt = elapsed => elapsed - elapsed % TERMS + TERMS;
-const campaignDuration = elapsed => Math.min(4, nextElectionAt(elapsed) - elapsed);
-const campaignReviewAt = started => Math.min(started + 2, nextElectionAt(started));
+function campaignEndLimit(elapsed) {
+  const election = elapsed - elapsed % TERMS + TERMS;
+  return elapsed < VICTORY_QUARTERS ? Math.min(election, VICTORY_QUARTERS) : election;
+}
+
+const campaignDuration = elapsed => Math.min(4, campaignEndLimit(elapsed) - elapsed);
+const campaignReviewAt = started => Math.min(started + 2, campaignEndLimit(started));
 const campaignBonus = uses => 3 / uses;
 const campaignLeakChance = uses => uses / (uses + 3);
 
@@ -399,7 +405,7 @@ export function decide(state, optionId) {
   const changes = difference(state.stats, stats);
   let election = null;
   let opposition = state.opposition;
-  let status = 'playing';
+  let status = elapsed === VICTORY_QUARTERS ? 'victory' : 'playing';
   if (turn === TERMS) {
     const roll = random(seed);
     seed = roll.seed;
@@ -510,6 +516,20 @@ export function getChartData(state, metric, scope = 'current') {
   return { start, end: state.elapsed, label, points };
 }
 
+export function getVictorySummary(state) {
+  const scandals = [];
+  for (const { turn, decisionId, choice, events } of state.history) {
+    const incident = scandalById.get(decisionId);
+    if (incident) scandals.push({ turn, text: `Caso: «${incident.title}». ${choice}` });
+    for (const text of events) if (text.startsWith(SCANDAL_LEAK_PREFIX)) scandals.push({ turn, text });
+  }
+  return {
+    years: Math.floor(state.elapsed / 4), quarters: state.elapsed % 4,
+    legislatures: Math.ceil(state.elapsed / TERMS), completedLegislatures: Math.floor(state.elapsed / TERMS),
+    indicators: state.stats, scandals,
+  };
+}
+
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const text = value => typeof value === 'string' && value.length <= 800;
 const int = value => Number.isSafeInteger(value) && value >= 0;
@@ -548,7 +568,7 @@ function validCovertCampaign(state) {
   const campaign = state.covertCampaign;
   return campaign === undefined || (record(campaign) &&
     int(campaign.started) && campaign.started <= state.elapsed &&
-    (campaign.started < state.elapsed || state.status === 'playing') &&
+    (campaign.started < state.elapsed || state.status === 'playing' || state.status === 'victory') &&
     int(campaign.uses) && campaign.uses >= 1 && campaign.uses - 1 <= campaign.started &&
     typeof campaign.exposed === 'boolean' && (!campaign.exposed || campaignReviewAt(campaign.started) <= state.elapsed));
 }
@@ -652,6 +672,13 @@ function migrateLegacy(state) {
 }
 
 export function loadGame(raw) {
+  const state = readGame(raw);
+  return state && state.elapsed >= VICTORY_QUARTERS && state.status !== 'victory'
+    ? { ...state, status: 'victory', election: null }
+    : state;
+}
+
+function readGame(raw) {
   if (typeof raw !== 'string' || raw.length > 5000000) return null;
   let state;
   try { state = JSON.parse(raw); } catch { return null; }
@@ -674,7 +701,9 @@ export function loadGame(raw) {
   if (!Array.isArray(state.history) || state.history.length !== state.elapsed || !state.history.every(validHistory)) return null;
   if (!Array.isArray(state.timeline) || state.timeline.length !== state.elapsed + 1 || !state.timeline.every((item, index) => record(item) && item.turn === index && validStats(item.stats) && (item.groups === undefined || validGroups(item.groups)))) return null;
   if (!validOpposition(state.opposition, state.elapsed) || !validSectors(state)) return null;
-  if (state.elapsed === 0 && state.status === 'investiture') {
+  if (state.status === 'victory') {
+    if (state.elapsed < VICTORY_QUARTERS || state.election !== null) return null;
+  } else if (state.elapsed === 0 && state.status === 'investiture') {
     if (!validOpeningInvestiture(state)) return null;
   } else if (state.turn < TERMS) {
     if (state.status !== 'playing' || state.election !== null) return null;

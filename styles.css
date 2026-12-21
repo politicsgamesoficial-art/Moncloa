@@ -107,4 +107,14 @@ dialog{background:var(--panel);color:var(--text);border:1px solid #46515a;border
 #covert-campaign-details p:not(:first-child){margin-top:8px}
 #covert-campaign-details strong{color:var(--text)}
 #covert-campaign-details .danger-button{margin-top:12px;min-height:44px}
+.victory-card h1{font-family:Georgia,serif;font-size:clamp(34px,6vw,64px);font-weight:400;line-height:1.05;margin:12px 0}
+.victory-card h2{font-size:clamp(20px,3vw,27px);margin-top:24px}
+.victory-card .victory-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:12px;margin:16px 0}
+.victory-grid div{padding:10px 12px;border:1px solid #d5cec2;border-radius:6px}
+.victory-grid dt{font-size:12px;color:var(--paper-muted)}
+.victory-grid dd{margin:4px 0 0;font-weight:600;font-size:18px}
+.victory-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.victory-actions .country-link{color:#8e493c;margin:0}
+.victory-scandals{padding-left:20px;margin:12px 0 0}
+.victory-scandals li+li{margin-top:8px}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}

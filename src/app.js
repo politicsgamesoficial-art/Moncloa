@@ -1,3 +1,4 @@
+import { getVictorySummary, VICTORY_QUARTERS } from './engine.js';
 import { GAME_MODES, METRICS, REFORMS } from './content.js';
 import { authorizeCovertCampaign, covertCampaignOffer } from './engine.js';
 import { nameGovernment, getDecision, getParliament, decide, passReform, nextTerm, electionForecast, loadGame, growthImpact, setInvestitureVote, resolveInvestiture } from './engine.js';
@@ -33,7 +34,8 @@ try {
 const restored = loadGame(saved);
 const oldRestored = restored ? null : loadGame(oldSaved);
 state = restored || oldRestored;
-let setupMode = !state ? 'new' : state.identity?.partyLogo ? null : 'resume';
+const setupFor = game => !game ? 'new' : game.status === 'victory' || game.identity?.partyLogo ? null : 'resume';
+let setupMode = setupFor(state);
 storageProtected = (saved !== null && !restored) || (!restored && !oldRestored && oldSaved !== null);
 if (storageProtected) warnStorage(oldRestored
   ? 'El guardado principal no es válido. Se ha recuperado la copia anterior sin modificar los datos locales. Puedes exportarla o importar una partida válida.'
@@ -355,9 +357,31 @@ function renderCountryDetails() {
   }).join('') + `<section class="panel national-map"><div class="panel-heading"><h2>Las obras que cambian el país</h2></div><p class="chart-description">Canarias en recuadro; las obras se sitúan por localidad. Los indicadores son nacionales.</p>${mapSvg('map-country', state.projects)}${mapKey}<details><summary>Obras y ubicaciones</summary>${state.projects.filter(p => p.infrastructure).map(p => `<p>${esc(p.name)} · ${p.infrastructure.locations.map(id => esc(LOCATIONS[id].label)).join(', ')} · ${p.status === 'completed' ? 'terminada' : 'en obra'}</p>`).join('') || '<p>Aún no has iniciado infraestructuras físicas.</p>'}</details><p class="chart-description">Cartografía: Natural Earth, dominio público.</p></section>` + sectorsPanel() + socialPanel() + growthPanel();
 }
 
+function renderVictory() {
+  const { years, quarters, legislatures, completedLegislatures, indicators, scandals } = getVictorySummary(state);
+  const time = `${years} años${quarters ? ` y ${quarters} ${quarters === 1 ? 'trimestre' : 'trimestres'}` : ''}`;
+  const termLabel = completedLegislatures === legislatures ? 'Legislaturas completas' : `Legislaturas · ${completedLegislatures} completas`;
+  $('#view-victory').innerHTML = `<article class="election-card victory-card">
+    <p class="eyebrow">PARTIDA COMPLETADA · MODO ${GAME_MODES[state.mode].label}</p>
+    <h1 id="victory-title" tabindex="-1">Has ganado.</h1>
+    <p>Alcanzaste el objetivo de gobierno. Esta partida queda cerrada.</p>
+    <dl class="victory-grid"><div><dt>Tiempo en el Gobierno</dt><dd>${time}</dd></div><div><dt>${termLabel}</dt><dd>${legislatures}</dd></div></dl>
+    <div class="victory-actions"><button class="primary-button" data-action="restart">Empezar una nueva partida →</button><a class="country-link" href="#balance">Revisar el historial →</a></div>
+    <h2>El país que dejas</h2>
+    <dl class="victory-grid">${Object.entries(METRICS).map(([key, metric]) =>
+      `<div><dt>${esc(metric.label)}</dt><dd>${valueLabel(key, indicators[key])}</dd></div>`).join('')}</dl>
+    <h2>Escándalos que salieron a la luz</h2>
+    ${scandals.length ? `<ul class="victory-scandals">${scandals.map(({ turn, text }) =>
+      `<li><strong>${dateLabel(turn - 1)}</strong> · ${esc(text)}</li>`).join('')}</ul>` : '<p>No salió a la luz ningún escándalo durante el mandato.</p>'}
+  </article>`;
+}
+
 function renderHistory() {
-  const forecast = electionForecast(state);
-  $('#legacy-summary').innerHTML = `<div class="legacy-overview"><div><strong>${state.elapsed}</strong><span>Trimestres gobernados</span></div><div><strong>${state.reforms.length}</strong><span>Reformas estructurales</span></div><div><strong>${number(state.stats.approval)}%</strong><span>Aprobación actual</span></div><div><strong>${state.election ? state.election.seats : `${forecast.low}–${forecast.high}`}</strong><span>${state.election ? 'Escaños en las urnas' : 'Previsión de escaños'}</span></div></div>`;
+  const closed = state.status === 'victory';
+  const forecast = closed || state.election ? null : electionForecast(state);
+  const seats = closed ? state.ownSeats : state.election?.seats ?? `${forecast.low}–${forecast.high}`;
+  const seatLabel = closed ? 'Escaños propios al cierre' : state.election ? 'Escaños en las urnas' : 'Previsión de escaños';
+  $('#legacy-summary').innerHTML = `<div class="legacy-overview"><div><strong>${state.elapsed}</strong><span>Trimestres gobernados</span></div><div><strong>${state.reforms.length}</strong><span>Reformas estructurales</span></div><div><strong>${number(state.stats.approval)}%</strong><span>Aprobación actual</span></div><div><strong>${seats}</strong><span>${seatLabel}</span></div></div>`;
   const completedTerms = Array.from({ length: Math.floor(state.elapsed / 16) }, (_, i) => i + 1);
   $('#legacy-summary').innerHTML += `<div class="ideology-history">${completedTerms.map(term => governmentMap(state, term)).join('')}</div>`;
   $('#history').innerHTML = state.history.length ? [...state.history].reverse().map(item => {
@@ -367,6 +391,12 @@ function renderHistory() {
 }
 
 function renderAll() {
+  if (state.status === 'victory') {
+    $('#header-term').textContent = 'PARTIDA COMPLETADA';
+    renderVictory();
+    renderHistory();
+    return;
+  }
   const date = period(state.elapsed);
   $('#header-term').textContent = `LEGISLATURA ${String(state.term).padStart(2, '0')}`;
   const { partyName, presidentName, partyInitials, partyLogo } = state.identity;
@@ -374,7 +404,11 @@ function renderAll() {
   const dateContext = state.status === 'playing' ? 'AÑO ' + (Math.floor(state.turn / 4) + 1) + ' DE MANDATO' :
     state.elapsed === 0 ? 'INVESTIDURA INICIAL' : 'RESULTADO ELECTORAL';
   $('#date-stamp').innerHTML = `<strong>${date.year}<span class="date-divider"></span>T${date.quarter}</strong><p>${dateContext}</p>`;
-  $('#sidebar-term').innerHTML = `<p class="eyebrow">EL RELOJ DE TU GOBIERNO</p><strong>Legislatura ${String(state.term).padStart(2, '0')}</strong><div class="term-progress" role="progressbar" aria-label="Progreso de la legislatura" aria-valuenow="${state.turn}" aria-valuemin="0" aria-valuemax="16"><span style="width:${state.turn / 16 * 100}%"></span></div><div class="term-meta"><span>${state.status === 'playing' ? `${16 - state.turn} trimestres para las urnas` : 'La ciudadanía ha decidido'}</span><span>${state.turn}/16</span></div>`;
+  const toVictory = VICTORY_QUARTERS - state.elapsed;
+  const toElection = 16 - state.turn;
+  const clock = state.status !== 'playing' ? 'La ciudadanía ha decidido' : toVictory <= toElection
+    ? `${toVictory} ${toVictory === 1 ? 'trimestre' : 'trimestres'} para la victoria` : `${toElection} trimestres para las urnas`;
+  $('#sidebar-term').innerHTML = `<p class="eyebrow">EL RELOJ DE TU GOBIERNO</p><strong>Legislatura ${String(state.term).padStart(2, '0')}</strong><div class="term-progress" role="progressbar" aria-label="Progreso de la legislatura" aria-valuenow="${state.turn}" aria-valuemin="0" aria-valuemax="16"><span style="width:${state.turn / 16 * 100}%"></span></div><div class="term-meta"><span>${clock}</span><span>${state.turn}/16</span></div>`;
   renderMetrics(); renderDecision(); renderCountryPanel(); renderChart(); renderParliament(); renderReforms(); renderCountryDetails(); renderHistory();
   $('#budget-panel').innerHTML = budgetChart(state);
   $('#debt-panel').innerHTML = debtChart(state);
@@ -385,14 +419,15 @@ function renderAll() {
 
 function showView() {
   const route = location.hash.slice(1);
-  const view = ['despacho', 'pais', 'balance'].includes(route) ? route : 'despacho';
+  const closed = state?.status === 'victory';
+  const view = closed && route !== 'balance' ? 'victory' : ['despacho', 'pais', 'balance'].includes(route) ? route : 'despacho';
   const configuring = setupMode !== null;
   $('#government-setup').hidden = !configuring;
   $('#setup-game-mode').hidden = setupMode !== 'new';
   $('#new-button').hidden = configuring;
   $('.main-nav').hidden = configuring;
   $('.nav-caption').hidden = configuring;
-  $('#sidebar-term').hidden = configuring;
+  $('#sidebar-term').hidden = configuring || closed;
   $('#save-button').textContent = state ? 'Guardar partida' : 'Importar partida';
   $('#save-now').disabled = !state;
   $('#export-save').disabled = !state;
@@ -410,7 +445,8 @@ function showView() {
   }
   document.querySelectorAll('.view').forEach(section => { section.hidden = configuring || section.id !== `view-${view}`; });
   document.querySelectorAll('[data-view]').forEach(link => {
-    const active = link.dataset.view === view;
+    link.hidden = closed && link.dataset.view === 'pais';
+    const active = link.dataset.view === (view === 'victory' ? 'despacho' : view);
     link.classList.toggle('active', active);
     if (active) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
   });
@@ -532,13 +568,15 @@ $('#confirm-import').addEventListener('click', () => {
   $('#import-save').value = '';
   $('#confirm-import').disabled = true;
   $('#import-message').textContent = '';
-  setupMode = state.identity?.partyLogo ? null : 'resume';
+  setupMode = setupFor(state);
   const savedImported = persist();
   if (setupMode) resetGovernmentForm();
   else renderAll();
+  if (state.status === 'victory') location.hash = 'despacho';
   showView();
   $('#save-dialog').close();
   if (setupMode) $(state.identity ? '#party-initials' : '#party-name').focus();
+  else if (state.status === 'victory') $('#victory-title').focus();
   toast(savedImported ? 'Partida importada y guardada.' : 'Partida importada solo en memoria; no se ha podido guardar.');
 });
 $('#save-dialog').addEventListener('close', () => {
@@ -595,6 +633,12 @@ $('#main').addEventListener('click', event => {
     $('#covert-campaign summary').focus({ preventScroll: true });
   } else if (button.dataset.action === 'decide' && selected) {
     const result = decide(state, selected);
+    if (result.status === 'victory') {
+      commitAction(result, 'Has completado el objetivo de gobierno.');
+      showView();
+      $('#victory-title').focus();
+      return;
+    }
     const exposed = result.covertCampaign?.exposed && !state.covertCampaign?.exposed;
     commitAction(result, exposed ? 'La prensa destapa la operación. Consulta el impacto en Tu legado.'
       : 'Medida firmada. El país avanza un trimestre; consulta las consecuencias o sigue gobernando.');
