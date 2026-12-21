@@ -1,4 +1,5 @@
 import { DECISIONS, METRICS, REFORMS, EVENTS } from './content.js';
+import { COVERT_CAMPAIGN_SCANDAL } from './scandals.js';
 import { SCANDALS } from './scandals.js';
 import { allocateParliament, simulateOpposition, tallyInvestiture, ELECTION_ISSUES, INITIAL_BUDGET, BUDGET_SECTORS, PARTIES, PARTY_LOGOS, redistributeBudget } from './politics.js';
 import { LOCATIONS } from './geography.js';
@@ -12,6 +13,7 @@ const reformById = new Map(REFORMS.map(item => [item.id, item]));
 const scandalById = new Map(SCANDALS.map(item => [item.id, item]));
 const SCANDAL_CHANCE = .7;
 const SCANDAL_TRUST_THRESHOLD = 40;
+const LOW_TRUST_SCANDAL_FACTOR = 1.5;
 const LEAK_DELAYS = [3, 4];
 const createSectors = () => Object.fromEntries(Object.keys(SECTORS).map(id => [id, SECTOR_BASE]));
 const STAGES = ['policy', 'delayed', 'economy', 'event', 'society'];
@@ -191,7 +193,7 @@ export function nameGovernment(state, { partyName, presidentName, partyInitials,
 
 function amplifyScandalLosses(effects) {
   const amplified = {};
-  for (const [metric, delta] of Object.entries(effects)) amplified[metric] = delta < 0 ? delta * 1.5 : delta;
+  for (const [metric, delta] of Object.entries(effects)) amplified[metric] = delta < 0 ? delta * LOW_TRUST_SCANDAL_FACTOR : delta;
   return amplified;
 }
 
@@ -228,6 +230,12 @@ function scandalLeakingAt(history, turn) {
   return null;
 }
 
+function publishScandal(stats, events, { title, leak }, duringCampaign = false) {
+  const trustFactor = stats.trust < SCANDAL_TRUST_THRESHOLD ? LOW_TRUST_SCANDAL_FACTOR : 1;
+  apply(stats, leak.effects, trustFactor * (duringCampaign ? 1.5 : 1));
+  events.push(`Filtración: «${title}». ${leak.text}${duringCampaign ? ' En plena campaña, el impacto es mayor.' : ''}`);
+}
+
 export function getDecision(state) {
   if (state.status !== 'playing') return null;
   const decision = decisionById.get(state.deck[state.turn]);
@@ -256,9 +264,46 @@ export function getParliament(state) {
   return allocateParliament(state.ownSeats, state.opposition?.weights);
 }
 
+const nextElectionAt = elapsed => elapsed - elapsed % TERMS + TERMS;
+const campaignDuration = elapsed => Math.min(4, nextElectionAt(elapsed) - elapsed);
+const campaignReviewAt = started => Math.min(started + 2, nextElectionAt(started));
+const campaignBonus = uses => 3 / uses;
+const campaignLeakChance = uses => uses / (uses + 3);
+
+function activeCampaignQuarters(campaign, elapsed) {
+  return campaign && !campaign.exposed ? Math.max(0, campaign.started + campaignDuration(campaign.started) - elapsed) : 0;
+}
+
+export function covertCampaignOffer(state) {
+  if (state.status !== 'playing') return null;
+  const campaign = state.covertCampaign;
+  const uses = (campaign?.uses ?? 0) + 1;
+  const cost = (uses + 1) * 6 / 10;
+  const activeFor = activeCampaignQuarters(campaign, state.elapsed);
+  const blocked = activeFor ? 'active' : round(state.stats.debt + cost) > METRICS.debt.max ? 'debt' : null;
+  return {
+    uses, cost, blocked, activeFor, activeBonus: activeFor ? campaignBonus(campaign.uses) : 0,
+    bonus: campaignBonus(uses), chance: campaignLeakChance(uses), duration: campaignDuration(state.elapsed),
+  };
+}
+
+export function authorizeCovertCampaign(state) {
+  requirePlaying(state);
+  const { uses, cost, blocked } = covertCampaignOffer(state);
+  if (blocked === 'active') throw new Error('Ya hay una operación en marcha.');
+  if (blocked === 'debt') throw new Error('No hay margen en la deuda pública para autorizar el gasto.');
+  const stats = { ...state.stats };
+  apply(stats, { debt: cost });
+  const timeline = state.timeline.slice();
+  timeline[timeline.length - 1] = { ...timeline.at(-1), stats };
+  return { ...state, stats, timeline, covertCampaign: { uses, started: state.elapsed, exposed: false } };
+}
+
 export function electionForecast(state) {
   const { approval, trust, cohesion } = state.stats;
-  const vote = round(clamp(approval * .6 + trust * .2 + cohesion * .2, 0, 100));
+  const campaign = state.covertCampaign;
+  const bonus = activeCampaignQuarters(campaign, state.elapsed) ? campaignBonus(campaign.uses) : 0;
+  const vote = round(clamp(approval * .6 + trust * .2 + cohesion * .2 + bonus, 0, 100));
   const seats = clamp(Math.round(vote * 3.5), 0, 350);
   return { vote, seats, low: Math.max(0, seats - 16), high: Math.min(350, seats + 16) };
 }
@@ -334,10 +379,13 @@ export function decide(state, optionId) {
     if (event.delayed) projects.push(schedule(event.title, event.id || event.title, elapsed, event.delayed));
   }
   const exposed = scandalLeakingAt(state.history, elapsed);
-  if (exposed) {
-    const { effects, text } = exposed.leak;
-    apply(stats, stats.trust < SCANDAL_TRUST_THRESHOLD ? amplifyScandalLosses(effects) : effects);
-    events.push(`Filtración: «${exposed.title}». ${text}`);
+  if (exposed) publishScandal(stats, events, exposed);
+  let covertCampaign = state.covertCampaign;
+  // La revisión es determinista y se hace antes del recuento, incluso si se autoriza en T16.
+  if (covertCampaign && elapsed === campaignReviewAt(covertCampaign.started) &&
+      random(state.seed + Math.imul(elapsed, 0x27d4eb2d)).value < campaignLeakChance(covertCampaign.uses)) {
+    publishScandal(stats, events, COVERT_CAMPAIGN_SCANDAL, turn >= TERMS - 1);
+    covertCampaign = { ...covertCampaign, exposed: true };
   }
   breakdown.event = difference(before, stats);
   before = { ...stats };
@@ -350,7 +398,7 @@ export function decide(state, optionId) {
   if (turn === TERMS) {
     const roll = random(seed);
     seed = roll.seed;
-    const forecast = electionForecast({ stats });
+    const forecast = electionForecast({ stats, elapsed: state.elapsed, covertCampaign });
     const seats = clamp(forecast.seats + Math.floor(roll.value * 17) - 8, 0, 350);
     election = { seats, vote: forecast.vote, won: seats >= 176 ? true : null, term: state.term, votes: {} };
     status = seats >= 176 ? 'won' : 'investiture';
@@ -362,6 +410,7 @@ export function decide(state, optionId) {
     ...state, seed, turn, elapsed, stats, groups, sectors, projects, status, election, opposition, reformUsed: false, quarterNotes: [],
     ownSeats: election ? election.seats : state.ownSeats,
     budget: redistributeBudget(state.budget, option.budget),
+    ...(covertCampaign && { covertCampaign }),
     policyLog: decision.leak ? state.policyLog : [...state.policyLog, { id: option.id, type: 'decision', term: state.term, turn: elapsed, ideology: option.ideology }],
     history: [...state.history, {
       turn: elapsed, decisionId: decision.id, optionId: option.id, title: decision.title, category: decision.category,
@@ -463,6 +512,15 @@ function validGroupEffects(effects) {
 function validGrowth(report) {
   return record(report) && ['growth', 'unemployment', 'debtGrowth', 'debtBase', 'debtServices', 'debtTotal'].every(key => finite(report[key]) && Math.abs(report[key]) <= 1000) && record(report.incomeRates) && Object.keys(HOUSEHOLDS).every(key => finite(report.incomeRates[key]) && Math.abs(report.incomeRates[key]) <= 100);
 }
+function validCovertCampaign(state) {
+  const campaign = state.covertCampaign;
+  return campaign === undefined || (record(campaign) &&
+    int(campaign.started) && campaign.started <= state.elapsed &&
+    (campaign.started < state.elapsed || state.status === 'playing') &&
+    int(campaign.uses) && campaign.uses >= 1 && campaign.uses - 1 <= campaign.started &&
+    typeof campaign.exposed === 'boolean' && (!campaign.exposed || campaignReviewAt(campaign.started) <= state.elapsed));
+}
+
 function validHistory(item, index) {
   if (!record(item) || item.turn !== index + 1 || !text(item.title) || !text(item.category) || !text(item.choice) || !validEffects(item.changes) || !Array.isArray(item.events) || !item.events.every(text)) return false;
   if (item.scandalLeakDue !== undefined && (item.turn % 4 !== 3 || item.scandalLeakDue !== leakDueFrom(item.turn) ||
@@ -578,6 +636,7 @@ export function loadGame(raw) {
       !state.deck.every((id, index) => decisionById.has(id) || (index < state.turn && scandalById.has(id)))) return null;
   if (!Array.isArray(state.reforms) || !state.reforms.every(id => reformById.has(id)) || new Set(state.reforms).size !== state.reforms.length || typeof state.reformUsed !== 'boolean') return null;
   if (!Array.isArray(state.quarterNotes) || !state.quarterNotes.every(text)) return null;
+  if (!validCovertCampaign(state)) return null;
   if (!Array.isArray(state.history) || state.history.length !== state.elapsed || !state.history.every(validHistory)) return null;
   if (!Array.isArray(state.timeline) || state.timeline.length !== state.elapsed + 1 || !state.timeline.every((item, index) => record(item) && item.turn === index && validStats(item.stats) && (item.groups === undefined || validGroups(item.groups)))) return null;
   if (!validOpposition(state.opposition, state.elapsed) || !validSectors(state)) return null;

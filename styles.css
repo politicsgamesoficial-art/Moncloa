@@ -101,4 +101,10 @@ dialog{background:var(--panel);color:var(--text);border:1px solid #46515a;border
 .own-party .party-legend-name{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px}
 .own-party .party-badge{font-size:10px;padding:2px 6px}
 .own-party .party-emblem{width:15px;height:15px}
+.covert-campaign.panel{margin-bottom:18px;padding:0 16px}
+.covert-campaign summary{padding:10px 0;min-height:44px;color:var(--yellow);cursor:pointer}
+#covert-campaign-details{padding:12px 0 16px;border-top:1px solid var(--border);font-size:13px;color:var(--muted)}
+#covert-campaign-details p:not(:first-child){margin-top:8px}
+#covert-campaign-details strong{color:var(--text)}
+#covert-campaign-details .danger-button{margin-top:12px;min-height:44px}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}

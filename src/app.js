@@ -1,4 +1,5 @@
 import { METRICS, REFORMS } from './content.js';
+import { authorizeCovertCampaign, covertCampaignOffer } from './engine.js';
 import { nameGovernment, getDecision, getParliament, decide, passReform, nextTerm, electionForecast, loadGame, growthImpact, setInvestitureVote, resolveInvestiture } from './engine.js';
 import { tallyInvestiture, ELECTION_REFERENCE, ELECTION_ISSUES, BUDGET_SECTORS, PARTY_LOGOS, PLAYER_COLOR } from './politics.js';
 import { mapSvg, mapLegend, LOCATIONS } from './geography.js';
@@ -170,7 +171,7 @@ function metricExplanation(key) {
     case 'approval': {
       definition = 'Es el porcentaje de la población simulada que respalda al Gobierno. No equivale al porcentaje de voto.';
       const forecast = electionForecast(state);
-      example = `Tu aprobación es del ${number(s.approval)} %. Junto con la confianza institucional (${number(s.trust)}/100) y la cohesión social (${number(s.cohesion)}/100), da una estimación de ${forecast.seats} escaños para tu bloque. No es un resultado electoral garantizado.`;
+      example = `Tu aprobación es del ${number(s.approval)} %. Junto con la confianza institucional (${number(s.trust)}/100), la cohesión social (${number(s.cohesion)}/100) y los efectos de campaña vigentes, da una estimación de ${forecast.seats} escaños para tu bloque. No es un resultado electoral garantizado.`;
       break;
     }
     case 'growth':
@@ -190,7 +191,7 @@ function metricExplanation(key) {
     case 'cohesion': {
       definition = 'Mide hasta qué punto los grupos sociales y los territorios del país comparten oportunidades y conviven sin grandes divisiones.';
       const alternative = s.cohesion <= 95 ? s.cohesion + 5 : s.cohesion - 5;
-      const scenario = electionForecast({ stats: { ...s, cohesion: alternative } });
+      const scenario = electionForecast({ ...state, stats: { ...s, cohesion: alternative } });
       example = `Con una cohesión de ${number(s.cohesion)}/100, la estimación central es de ${electionForecast(state).seats} escaños. Si la cohesión ${alternative > s.cohesion ? 'subiera' : 'bajara'} a ${number(alternative)} sin cambiar la aprobación ni la confianza, la estimación sería de ${scenario.seats}. No es un resultado garantizado.`;
       break;
     }
@@ -295,6 +296,26 @@ function renderParliament() {
   $('#parliament-panel').innerHTML = `<div class="panel-heading"><h2>El arte de la mayoría</h2><span class="panel-kicker">CONGRESO</span></div>${hemicycle(chamber)}<p class="seat-count">${state.ownSeats} <span>/ 350 escaños propios</span></p><p class="parliament-label">${state.ownSeats >= 176 ? 'Mayoría absoluta propia' : 'Sin mayoría propia'} · ${supportSummary}</p><ul class="party-legend">${legend}</ul><p class="parliament-source">${composition}</p><details class="parliament-explainer"><summary>¿Qué significa el apoyo político?</summary><p><strong>Escaños propios:</strong> los diputados marrones de tu partido. Cambian solo en elecciones.</p><p><strong>Apoyos parlamentarios:</strong> votos disponibles para aprobar reformas y Presupuestos. Pueden incluir otros partidos o ser menores que tus escaños si falla la disciplina de voto. El juego exige 176; conseguir apoyos no cambia la composición del Congreso.</p><p><strong>Investidura:</strong> puedes formar gobierno sin 176 si consigues más síes que noes en segunda votación; abstenerse no implica apoyar todas tus reformas.</p><p><strong>Aprobación:</strong> respaldo ciudadano, no diputados. El pronóstico electoral no cambia la cámara.</p><p>Un punto = un diputado. Los ${350 - state.ownSeats} escaños ajenos se reparten por restos mayores. Tras cada elección se usa la situación de los hogares, los sectores y los problemas nacionales; el reparto y los acuerdos no predicen resultados reales.</p></details><div class="forecast"><div>Si hoy hubiera elecciones<strong>${forecast.low}–${forecast.high} escaños propios</strong></div><span class="forecast-badge">${label}</span></div>`;
 }
 
+function renderCovertCampaign() {
+  const panel = $('#covert-campaign');
+  const offer = covertCampaignOffer(state);
+  panel.hidden = !offer;
+  if (!offer) {
+    panel.open = false;
+    return;
+  }
+  const { activeFor, activeBonus, cost, bonus, chance, duration, blocked } = offer;
+  const quarters = count => `${count} trimestre${count === 1 ? '' : 's'}`;
+  $('#covert-campaign-details').innerHTML = `<p class="eyebrow">SOLO PARA PRESIDENCIA · FICCIÓN</p>
+    ${activeFor ? `<p>La operación está en marcha. Aporta hasta <strong>+${number(activeBonus)} puntos</strong> a la estimación electoral durante ${quarters(activeFor)} más, si no sale a la luz. No se puede autorizar otra mientras siga activa.</p>` : `
+    <p>Alguien deja una carpeta sin membrete en tu mesa. Una campaña sucia en redes haría daño a la oposición. La factura la pagaría el Estado.</p>
+    <p><strong>Deuda: +${number(cost)} puntos de PIB.</strong> Hasta <strong>+${number(bonus)} puntos</strong> en la estimación electoral durante ${quarters(duration)}.</p>
+    <p><strong>${number(chance * 100)} % de riesgo de filtración.</strong> Si sale a la luz, pierdes la ventaja y caen la aprobación, la confianza y la cohesión. En campaña el golpe es mayor.</p>
+    <p>Con cada uso suben el coste y el riesgo y se reduce la ventaja.</p>
+    ${blocked === 'debt' ? '<p>No queda margen de deuda para este gasto.</p>'
+      : '<button type="button" class="danger-button" data-action="covert-campaign">Autorizar el gasto secreto</button>'}`}`;
+}
+
 function renderReforms() {
   $('#reforms').innerHTML = REFORMS.map(reform => {
     const approved = state.reforms.includes(reform.id);
@@ -334,6 +355,7 @@ function renderAll() {
   $('#debt-panel').innerHTML = debtChart(state);
   $('#desk-social').innerHTML = socialPanel();
   $('#desk-projects').innerHTML = projectsPanel();
+  renderCovertCampaign();
 }
 
 function showView() {
@@ -368,9 +390,9 @@ function showView() {
   });
 }
 
-function commitAction(nextState, message) {
+function commitAction(nextState, message, selection = null) {
   state = nextState;
-  selected = null;
+  selected = selection;
   if (chartScope !== 'current' && chartScope !== 'all' && Number(chartScope) > state.term) chartScope = 'current';
   persist();
   renderAll();
@@ -532,12 +554,15 @@ $('#main').addEventListener('click', event => {
     document.querySelector(`[data-chart="${chartMetric}"]`).focus({ preventScroll: true });
   } else if (button.dataset.reform) {
     const reform = REFORMS.find(item => item.id === button.dataset.reform);
-    const currentSelection = selected;
-    commitAction(passReform(state, reform.id), `El Congreso aprueba «${reform.name}». Sus efectos ya forman parte del país.`);
-    selected = currentSelection;
-    renderDecision();
+    commitAction(passReform(state, reform.id), `El Congreso aprueba «${reform.name}». Sus efectos ya forman parte del país.`, selected);
+  } else if (button.dataset.action === 'covert-campaign') {
+    commitAction(authorizeCovertCampaign(state), 'Gasto autorizado. La operación queda fuera de acta por ahora.', selected);
+    $('#covert-campaign summary').focus({ preventScroll: true });
   } else if (button.dataset.action === 'decide' && selected) {
-    commitAction(decide(state, selected), 'Medida firmada. El país avanza un trimestre; consulta las consecuencias o sigue gobernando.');
+    const result = decide(state, selected);
+    const exposed = result.covertCampaign?.exposed && !state.covertCampaign?.exposed;
+    commitAction(result, exposed ? 'La prensa destapa la operación. Consulta el impacto en Tu legado.'
+      : 'Medida firmada. El país avanza un trimestre; consulta las consecuencias o sigue gobernando.');
     $('#decision-title').focus({ preventScroll: true });
     if (matchMedia('(max-width: 720px)').matches) $('#decision-panel').scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
   } else if (button.dataset.action === 'investiture') {

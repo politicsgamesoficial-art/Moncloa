@@ -21,6 +21,14 @@ function caseFile(id, title, brief, options, leak) {
   };
 }
 
+export const COVERT_CAMPAIGN_SCANDAL = {
+  title: 'La factura de la campaña sucia',
+  leak: {
+    text: 'La prensa vincula dinero público con una campaña de desprestigio en redes contra la oposición, con cuentas falsas y filtraciones interesadas.',
+    effects: { approval: -9, trust: -12, cohesion: -6 },
+  },
+};
+
 export const SCANDALS = [
   caseFile('autovia', 'La mordida de la autovía',
     'La prensa tiene un audio en el que se habla de comisiones por una obra pública. En la grabación se oye a un intermediario discutir el pago con un responsable de la adjudicación.', [
