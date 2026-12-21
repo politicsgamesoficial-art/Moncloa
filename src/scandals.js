@@ -4,9 +4,9 @@ const responses = [
   ['cover', 'Encubrimiento'],
 ];
 
-function caseFile(id, title, brief, options, leak) {
+function caseFile(id, portfolio, title, brief, options, leak) {
   return {
-    id: `scandal-${id}`, title, brief, category: 'Escándalo ficticio',
+    id: `scandal-${id}`, portfolio, title, brief, category: 'Escándalo ficticio',
     context: 'La falta de confianza institucional agrava las pérdidas que cause tu respuesta.',
     options: options.map(([label, description, effects, advantage, disadvantage], index) => {
       const [action, approach] = responses[index];
@@ -30,7 +30,7 @@ export const COVERT_CAMPAIGN_SCANDAL = {
 };
 
 export const SCANDALS = [
-  caseFile('autovia', 'La mordida de la autovía',
+  caseFile('autovia', 'economy', 'La mordida de la autovía',
     'La prensa tiene un audio en el que se habla de comisiones por una obra pública. En la grabación se oye a un intermediario discutir el pago con un responsable de la adjudicación.', [
       ['Entregar el audio y suspender la adjudicación', 'Remites la grabación y los expedientes a la fiscalía y suspendes la adjudicación mientras se investiga.',
         { trust: 7, approval: -4, cohesion: -3 }, 'La investigación puede arrancar con las pruebas sobre la mesa.', 'El retraso de la obra enfrenta a los municipios que la esperan.'],
@@ -40,8 +40,8 @@ export const SCANDALS = [
         { approval: 2, cohesion: 2, trust: -2 }, 'Evitas que la obra se pare por ahora.', 'Negarte a revisar los pagos erosiona la confianza.'],
     ], { chance: .7, text: 'Sale el audio completo junto con facturas que vinculan las comisiones a la adjudicación.', effects: { approval: -8, trust: -10, cohesion: -5 } }),
 
-  caseFile('fundacion', 'El sobre de la fundación',
-    'Una filtración contable apunta a donaciones opacas de empresas reguladas a una fundación cercana al Gobierno. El supervisor debe decidir pronto sobre varias de ellas.', [
+  caseFile('fundacion', 'education', 'El sobre de la fundación',
+    'Una filtración contable apunta a donaciones opacas de empresas reguladas a una fundación de becas cercana al Gobierno. El supervisor debe decidir pronto sobre varias de ellas.', [
       ['Publicar los donantes y devolver sus aportaciones', 'Publicas el listado de aportaciones y pides a la fundación que devuelva el dinero de las empresas afectadas.',
         { trust: 8, approval: -2, cohesion: -5 }, 'La ciudadanía puede comprobar quién financió la fundación.', 'Los programas que dependían del dinero pierden apoyos y financiación.'],
       ['Congelar las aportaciones y revisar las cuentas', 'Suspendes nuevas aportaciones y encargas una revisión independiente sin difundir aún los nombres de los donantes.',
@@ -50,7 +50,7 @@ export const SCANDALS = [
         { approval: 1, cohesion: 3, trust: -2 }, 'Los programas y quienes los sostienen ganan tiempo.', 'El informe no permite verificar de dónde salió el dinero.'],
     ], { chance: .6, text: 'Los extractos de la fundación revelan transferencias de empresas que esperaban decisiones del supervisor.', effects: { approval: -7, trust: -9, cohesion: -5 } }),
 
-  caseFile('sanidad', 'Contratos a dedo en sanidad',
+  caseFile('sanidad', 'health', 'Contratos a dedo en sanidad',
     'Varios hospitales compraron material mediante contratos directos de urgencia. Personal de compras alerta de prórrogas sin justificar y precios muy dispares.', [
       ['Publicar los contratos y volver a licitarlos', 'Abres los expedientes y convocas concursos para sustituir los contratos cuestionados.',
         { trust: 7, approval: -6, cohesion: -2 }, 'Se pueden comparar precios y revisar las adjudicaciones.', 'Cambiar de proveedores retrasa suministros que los hospitales necesitan ahora.'],
@@ -60,8 +60,8 @@ export const SCANDALS = [
         { approval: 3, cohesion: 1, trust: -2 }, 'Por ahora no hay cambios de suministro ni nuevos trámites.', 'Sin explicaciones sobre los precios, cae la confianza.'],
     ], { chance: .65, text: 'Órdenes de compra y correos revelan que se avisó de los sobreprecios antes de renovar los contratos.', effects: { approval: -10, trust: -8, cohesion: -4 } }),
 
-  caseFile('piso', 'El piso del ministro',
-    'Un ministro vive en un piso alquilado muy por debajo del precio de mercado. La propiedad pertenece a una sociedad que tiene expedientes abiertos ante su ministerio.', [
+  caseFile('piso', 'interior', 'El piso del ministro',
+    'El ministro del Interior vive en un piso alquilado muy por debajo del precio de mercado. La propiedad pertenece a una sociedad que tiene expedientes abiertos ante su ministerio.', [
       ['Publicar el contrato y pedir la dimisión', 'Publicas la renta pactada y la declaración de intereses y pides al ministro que deje el cargo.',
         { trust: 6, approval: -2, cohesion: -5 }, 'La ciudadanía obtiene los datos y hay una consecuencia inmediata.', 'La dimisión divide a quienes defendían la gestión del ministro.'],
       ['Retirar al ministro de los expedientes y tasar el piso', 'Le apartas de los expedientes de la sociedad mientras se encarga una tasación independiente.',
@@ -70,7 +70,7 @@ export const SCANDALS = [
         { approval: 1, cohesion: 3, trust: -2 }, 'Evitas una crisis de gobierno inmediata.', 'La falta de explicaciones agrava la diferencia de trato percibida.'],
     ], { chance: .55, text: 'Se publican el contrato de alquiler y mensajes del propietario sobre los expedientes abiertos.', effects: { approval: -6, trust: -8, cohesion: -5 } }),
 
-  caseFile('caja-b', 'La caja B del partido',
+  caseFile('caja-b', 'economy', 'La caja B del partido',
     'El extesorero del partido de gobierno amenaza con hablar. Afirma que conserva apuntes de una contabilidad paralela y justificantes de pagos en efectivo.', [
       ['Entregar la contabilidad y abrir una investigación', 'Aportas los libros oficiales a la fiscalía, pides acceso a los justificantes y apartas a las personas investigadas.',
         { trust: 8, approval: -5, cohesion: -6 }, 'Cualquier comparación con los apuntes tendrá respaldo documental.', 'El partido se divide y arrastra a parte de su electorado.'],
@@ -80,7 +80,7 @@ export const SCANDALS = [
         { approval: 2, cohesion: 4, trust: -3 }, 'Mantienes unido al partido de cara al siguiente trimestre.', 'No aclarar las cuentas daña la credibilidad de las instituciones.'],
     ], { chance: .75, text: 'El extesorero publica los apuntes y presenta justificantes que cuadran con los pagos en efectivo.', effects: { approval: -10, trust: -12, cohesion: -7 } }),
 
-  caseFile('giratorias', 'Puertas giratorias',
+  caseFile('giratorias', 'ecology', 'Puertas giratorias',
     'Un exsecretario de Estado ficha por una eléctrica regulada pocos meses después de dejar el cargo. Desde el ministerio supervisó decisiones que afectaban a esa empresa.', [
       ['Publicar el expediente y suspender la autorización', 'Haces pública la evaluación de incompatibilidades y suspendes el permiso mientras se revisa el fichaje.',
         { trust: 7, approval: -2, cohesion: -4 }, 'Queda a la vista cómo se tramitó el fichaje.', 'La suspensión enfrenta a quienes defienden el control público y a quienes temen un parón regulatorio.'],

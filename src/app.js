@@ -1,3 +1,5 @@
+import { MEDIA_LEAK_CHANCE, MINISTER_PROFILES, PORTFOLIOS, RESHUFFLE_COST, SCANDAL_DRAG } from './cabinet.js';
+import { getCabinetDemand, reshuffleMinister } from './engine.js';
 import { getVictorySummary, VICTORY_QUARTERS } from './engine.js';
 import { GAME_MODES, METRICS, REFORMS } from './content.js';
 import { authorizeCovertCampaign, covertCampaignOffer } from './engine.js';
@@ -235,6 +237,66 @@ function renderMetrics() {
   }).join('');
 }
 
+function ministerPreview(id, profile) {
+  const { effects, sectorEffects: sectors } = PORTFOLIOS[id].impacts[profile];
+  return `<p class="cabinet-note">${esc(MINISTER_PROFILES[profile].description)}</p>
+    ${Object.keys(effects).length ? `<div class="effect-chips">${effectChips(effects)}</div>` : ''}${sectorEffects(sectors)}`;
+}
+
+function ministerSelect(id, profile, label) {
+  return `<select aria-label="${esc(label)}" data-minister-profile="${id}">${Object.entries(MINISTER_PROFILES).map(([key, { label }]) =>
+    `<option value="${key}"${key === profile ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select>`;
+}
+
+function coalitionCabinetNote(coalition, chamber = getParliament(state)) {
+  if (!coalition) return '';
+  const partner = chamber.find(party => party.id === coalition.partyId);
+  return `<p class="coalition-cabinet-note"><strong>${esc(partner.name)}</strong> exige <strong>${esc(PORTFOLIOS[coalition.portfolio].label)}</strong>. El socio elige al titular y controla esa cartera.</p>`;
+}
+
+function cabinetFields(ministers, coalition) {
+  return `<p class="cabinet-note">Si no cambias un perfil, se mantiene la gestión prevista. En un año sin otro escándalo, cada mediático añade ${number(MEDIA_LEAK_CHANCE * 100)} puntos de probabilidad de filtración.</p>
+    <div class="cabinet-grid">${Object.entries(PORTFOLIOS).map(([id, { label, scope }]) => {
+      const current = ministers?.[id];
+      const profile = current?.profile ?? 'loyal';
+      return `<div class="cabinet-ministry" data-portfolio="${id}"><h3>${esc(label)}</h3><p class="cabinet-note">${esc(scope)}</p>
+        ${coalition?.portfolio === id ? '<p><strong>Cartera cedida al socio</strong> · perfil fiel</p>' :
+          `${ministerSelect(id, profile, `Perfil de ${label}`)}${current?.scandal ? `<p class="cabinet-alert">Titular salpicado: «${esc(current.scandal)}». Cambia de perfil para relevarlo.</p>` : ''}
+          <div data-minister-preview aria-live="polite">${ministerPreview(id, profile)}</div>`}</div>`;
+    }).join('')}</div>`;
+}
+
+function chosenCabinet(container) {
+  return Object.fromEntries([...container.querySelectorAll('select[data-minister-profile]')].map(select =>
+    [select.dataset.ministerProfile, select.value]));
+}
+
+function renderCabinet() {
+  const panel = $('#cabinet-panel');
+  panel.hidden = state.status !== 'playing';
+  if (panel.hidden) return;
+  const { ministers, coalition, reshuffleTurn } = state.cabinet;
+  const compromised = Object.values(ministers).filter(minister => minister.scandal).length;
+  const summary = panel.querySelector('summary');
+  summary.textContent = compromised ? `Gabinete · ${compromised} ${compromised === 1 ? 'titular salpicado' : 'titulares salpicados'}` : 'Gabinete';
+  if (!panel.open) return;
+  const used = reshuffleTurn === state.elapsed;
+  const coalitionName = coalition ? getParliament(state).find(party => party.id === coalition.partyId).name : null;
+  $('#cabinet-panel-details').innerHTML = `<p class="cabinet-note">Efectos por trimestre. El cese cuesta ${RESHUFFLE_COST} puntos de cohesión; puedes relevar a una persona por trimestre.${used ? ' Ya has remodelado este trimestre.' : ''} Cada mediático añade ${number(MEDIA_LEAK_CHANCE * 100)} puntos de probabilidad de filtración en un año sin otro escándalo.</p>
+    <div class="cabinet-grid">${Object.entries(PORTFOLIOS).map(([id, { label, scope }]) => {
+      const { profile, scandal } = ministers[id];
+      const locked = coalition?.portfolio === id;
+      return `<section class="cabinet-ministry" data-portfolio="${id}"><h3>${esc(label)}</h3><p class="cabinet-note">${esc(scope)}</p>
+        <p><strong>Titular:</strong> ${locked ? `Fiel de ${esc(coalitionName)} · cartera cedida` : esc(MINISTER_PROFILES[profile].label)}</p>
+        ${ministerPreview(id, profile)}
+        ${scandal ? `<p class="cabinet-alert" role="status">Salpicado: «${esc(scandal)}». Mantener al titular resta ${number(SCANDAL_DRAG)} puntos de aprobación por trimestre.</p>` : ''}
+        ${locked || used ? '' : `${ministerSelect(id, profile, `Sustituto para ${label}`)}
+          <button type="button" class="outline-button" data-action="reshuffle" data-current="${profile}" disabled>Cesar y nombrar</button>
+          <div data-minister-preview aria-live="polite"></div>`}
+        </section>`;
+    }).join('')}</div>`;
+}
+
 function renderOpeningInvestiture() {
   const chamber = getParliament(state);
   const { votes } = state.election;
@@ -251,6 +313,7 @@ function renderOpeningInvestiture() {
   $('#decision-panel').innerHTML = `<section class="election-card investiture-card">
     <p class="eyebrow">MODO MEDIO · ANTES DEL PRIMER TRIMESTRE</p><h2 id="decision-title" tabindex="-1">Negocia la investidura inicial.</h2>
     <p>Tienes ${state.ownSeats} escaños propios. Pacta con uno o dos socios para reunir 176 votos. El acuerdo garantiza 176 apoyos iniciales para las cuentas, no una mayoría propia.</p>
+    ${coalitionCabinetNote(getCabinetDemand(state, chamber), chamber)}
     <p class="simulation-note">Los acuerdos de la partida son ficticios.</p>
     <div class="investiture-parties">${offers}</div>
     <p class="investiture-tally" role="status">${yes} síes de 176 necesarios${yes < 176 ? ` · faltan ${176 - yes}` : ' · mayoría alcanzada'}</p>
@@ -266,13 +329,22 @@ function renderInvestiture() {
 function renderDecision() {
   if (state.status === 'investiture') {
     if (state.elapsed === 0) renderOpeningInvestiture();
-    else renderInvestiture();
+    else {
+      renderInvestiture();
+      const demand = getCabinetDemand(state);
+      if (demand) $('#decision-panel [data-action="investiture"]').insertAdjacentHTML('beforebegin', coalitionCabinetNote(demand));
+    }
     return;
   }
   if (state.status !== 'playing') {
     const election = state.election;
     const won = state.status === 'won';
     $('#decision-panel').innerHTML = `<section class="election-card"><p class="eyebrow">LAS URNAS HAN HABLADO · LEGISLATURA ${state.term}</p><h2 id="decision-title" tabindex="-1">${won ? 'España te da<br>otro mandato.' : 'Gobernar también<br>es saber salir.'}</h2><p>${won ? 'Has conseguido la confianza del Congreso para seguir gobernando, con mayoría absoluta o con más síes que noes. El país que heredas conserva sus avances, deudas y desafíos.' : 'No has obtenido la confianza del Congreso en la investidura. Tu legado no desaparece: puedes revisar cada decisión que te ha traído hasta aquí.'}</p><div class="election-number">${election.seats}<small> / 350 escaños</small></div><div class="election-breakdown">Mayoría absoluta: 176 · Índice electoral: ${number(election.vote)} / 100${election.investiture ? ` · Investidura: ${election.investiture.yes} síes, ${election.investiture.no} noes y ${election.investiture.abstain} abstenciones` : ''}</div>${governmentMap(state, state.term)}<a class="country-link" href="#balance">Revisar el legado de mi gobierno <span aria-hidden="true">↗</span></a><button class="primary-button" data-action="${won ? 'next-term' : 'restart'}">${won ? 'Formar el nuevo gobierno' : 'Volver a intentarlo'} <span aria-hidden="true">→</span></button></section>`;
+    if (won) {
+      const demand = getCabinetDemand(state);
+      $('#decision-panel [data-action="next-term"]').insertAdjacentHTML('beforebegin', `<details id="term-cabinet" class="cabinet-chooser">
+        <summary>Elegir el gabinete del nuevo mandato</summary>${demand ? coalitionCabinetNote(demand) : ''}${cabinetFields(state.cabinet.ministers, demand)}</details>`);
+    }
     return;
   }
   const decision = getDecision(state);
@@ -386,7 +458,7 @@ function renderHistory() {
   $('#legacy-summary').innerHTML += `<div class="ideology-history">${completedTerms.map(term => governmentMap(state, term)).join('')}</div>`;
   $('#history').innerHTML = state.history.length ? [...state.history].reverse().map(item => {
     const date = period(item.turn - 1);
-    return `<article class="history-item"><span class="history-period">${date.year} · TRIMESTRE ${date.quarter} / ${esc(item.category.toUpperCase())}</span><h2>${esc(item.title)}</h2><p class="chosen-policy">${esc(item.choice)}</p><div class="effect-chips">${effectChips(item.changes)}</div>${item.events.length ? `<ul>${item.events.map(event => `<li>${esc(event)}</li>`).join('')}</ul>` : ''}${item.breakdown ? `<details><summary>Desglose de contribuciones</summary>${Object.entries({ policy: 'Medida', delayed: 'Proyectos', economy: 'Economía', event: 'Acontecimientos', society: 'Sociedad' }).map(([key, label]) => `<p>${label}</p><div class="effect-chips">${effectChips(item.breakdown[key] || {}) || '<span>Sin cambios</span>'}</div>`).join('')}</details>` : ''}</article>`;
+    return `<article class="history-item"><span class="history-period">${date.year} · TRIMESTRE ${date.quarter} / ${esc(item.category.toUpperCase())}</span><h2>${esc(item.title)}</h2><p class="chosen-policy">${esc(item.choice)}</p><div class="effect-chips">${effectChips(item.changes)}</div>${item.events.length ? `<ul>${item.events.map(event => `<li>${esc(event)}</li>`).join('')}</ul>` : ''}${item.breakdown ? `<details><summary>Desglose de contribuciones</summary>${Object.entries({ policy: 'Medida', cabinet: 'Gabinete', delayed: 'Proyectos', economy: 'Economía', event: 'Acontecimientos', society: 'Sociedad' }).map(([key, label]) => key === 'cabinet' && !item.breakdown.cabinet ? '' : `<p>${label}</p><div class="effect-chips">${effectChips(item.breakdown[key] || {}) || '<span>Sin cambios</span>'}</div>`).join('')}</details>` : ''}</article>`;
   }).join('') : '<div class="empty-history"><h2>Tu historia está por escribir.</h2><p>Las medidas que firmes y sus consecuencias quedarán registradas aquí. El primer capítulo te espera en el despacho.</p><a href="#despacho">Tomar mi primera decisión →</a></div>';
 }
 
@@ -415,6 +487,7 @@ function renderAll() {
   $('#desk-social').innerHTML = socialPanel();
   $('#desk-projects').innerHTML = projectsPanel();
   renderCovertCampaign();
+  renderCabinet();
 }
 
 function showView() {
@@ -424,6 +497,7 @@ function showView() {
   const configuring = setupMode !== null;
   $('#government-setup').hidden = !configuring;
   $('#setup-game-mode').hidden = setupMode !== 'new';
+  $('#setup-cabinet').hidden = setupMode !== 'new';
   $('#new-button').hidden = configuring;
   $('.main-nav').hidden = configuring;
   $('.nav-caption').hidden = configuring;
@@ -474,6 +548,10 @@ function renderModeHint() {
 
 function resetGovernmentForm() {
   $('#setup-form').reset();
+  if (setupMode === 'new') {
+    $('#setup-cabinet').open = false;
+    $('#setup-cabinet-fields').innerHTML = cabinetFields();
+  }
   if (setupMode === 'resume' && state.identity) {
     $('#party-name').value = state.identity.partyName;
     $('#president-name').value = state.identity.presidentName;
@@ -505,7 +583,8 @@ $('#setup-form').addEventListener('submit', event => {
   const starting = setupMode === 'new';
   let named;
   try {
-    named = nameGovernment(starting ? null : state, Object.fromEntries(new FormData(event.currentTarget)));
+    const profiles = starting ? chosenCabinet($('#setup-cabinet-fields')) : undefined;
+    named = nameGovernment(starting ? null : state, Object.fromEntries(new FormData(event.currentTarget)), profiles);
   } catch (error) {
     $('#setup-error').textContent = error.message;
     return;
@@ -594,6 +673,15 @@ $('#trend-panel').addEventListener('change', event => {
   }
 });
 document.addEventListener('change', event => {
+  const id = event.target.dataset.ministerProfile;
+  if (id) {
+    const ministry = event.target.closest('.cabinet-ministry');
+    const button = ministry.querySelector('[data-action="reshuffle"]');
+    const profile = event.target.value;
+    if (button) button.disabled = profile === button.dataset.current;
+    ministry.querySelector('[data-minister-preview]').innerHTML = button?.disabled ? '' : ministerPreview(id, profile);
+    return;
+  }
   if (event.target.dataset.investiture) {
     const partyId = event.target.dataset.investiture;
     state = setInvestitureVote(state, partyId, event.target.value);
@@ -609,6 +697,7 @@ document.addEventListener('change', event => {
     Number(panel.querySelector('[data-horizon]').value), panel.querySelector('[data-time-unit]').value
   );
 });
+$('#cabinet-panel').addEventListener('toggle', event => { if (event.currentTarget.open) renderCabinet(); });
 $('#help-button').addEventListener('click', () => $('#help-dialog').showModal());
 $('#new-button').addEventListener('click', startNewGameSetup);
 
@@ -628,6 +717,11 @@ $('#main').addEventListener('click', event => {
   } else if (button.dataset.reform) {
     const reform = REFORMS.find(item => item.id === button.dataset.reform);
     commitAction(passReform(state, reform.id), `El Congreso aprueba «${reform.name}». Sus efectos ya forman parte del país.`, selected);
+  } else if (button.dataset.action === 'reshuffle') {
+    const select = button.closest('.cabinet-ministry').querySelector('[data-minister-profile]');
+    const id = select.dataset.ministerProfile;
+    commitAction(reshuffleMinister(state, id, select.value), `Has remodelado la cartera de ${PORTFOLIOS[id].label}.`, selected);
+    $('#cabinet-panel summary').focus({ preventScroll: true });
   } else if (button.dataset.action === 'covert-campaign') {
     commitAction(authorizeCovertCampaign(state), 'Gasto autorizado. La operación queda fuera de acta por ahora.', selected);
     $('#covert-campaign summary').focus({ preventScroll: true });
@@ -641,7 +735,8 @@ $('#main').addEventListener('click', event => {
     }
     const exposed = result.covertCampaign?.exposed && !state.covertCampaign?.exposed;
     commitAction(result, exposed ? 'La prensa destapa la operación. Consulta el impacto en Tu legado.'
-      : 'Medida firmada. El país avanza un trimestre; consulta las consecuencias o sigue gobernando.');
+      : result.cabinet !== state.cabinet ? 'Una filtración salpica al gabinete. Puedes revisar al titular en el despacho.'
+        : 'Medida firmada. El país avanza un trimestre; consulta las consecuencias o sigue gobernando.');
     $('#decision-title').focus({ preventScroll: true });
     if (matchMedia('(max-width: 720px)').matches) $('#decision-panel').scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
   } else if (button.dataset.action === 'opening-investiture') {
@@ -652,7 +747,7 @@ $('#main').addEventListener('click', event => {
     commitAction(result, result.status === 'won' ? 'Investidura aprobada. Puedes formar gobierno.' : 'La investidura no ha obtenido la confianza de la cámara.');
     $('#decision-title').focus({ preventScroll: true });
   } else if (button.dataset.action === 'next-term') {
-    commitAction(nextTerm(state), 'Nuevo gobierno formado. Las consecuencias de tu mandato siguen contigo.');
+    commitAction(nextTerm(state, chosenCabinet($('#term-cabinet'))), 'Nuevo gobierno formado. Las consecuencias de tu mandato siguen contigo.');
     $('#decision-title').focus({ preventScroll: true });
   } else if (button.dataset.action === 'restart') {
     startNewGameSetup();

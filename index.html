@@ -59,6 +59,10 @@
               <select id="game-mode" name="mode" aria-describedby="game-mode-hint"></select>
               <p class="muted small" id="game-mode-hint"></p>
             </div>
+            <details id="setup-cabinet" class="cabinet-chooser" hidden>
+              <summary>Elegir el gabinete</summary>
+              <div id="setup-cabinet-fields"></div>
+            </details>
             <fieldset class="party-logo-picker">
               <legend>Logo del partido</legend>
               <div id="party-logo-options" class="party-logo-options"></div>
@@ -75,6 +79,10 @@
       <section id="view-despacho" class="view" aria-label="El despacho presidencial" hidden>
         <div class="page-heading"><div><p class="eyebrow"><span class="accent-line"></span> EL PODER DE DECIDIR</p><h1>Tu país. <em>Tu responsabilidad.</em></h1><p class="page-subtitle">Gobernar es elegir. Y toda elección deja una huella.</p><p id="government-identity" class="government-identity"></p></div><div class="date-stamp" id="date-stamp"></div></div>
         <div id="metrics" class="metrics-grid" aria-label="Indicadores principales"></div>
+        <details id="cabinet-panel" class="panel cabinet-panel" hidden>
+          <summary>Gabinete</summary>
+          <div id="cabinet-panel-details"></div>
+        </details>
         <details id="covert-campaign" class="panel covert-campaign" hidden>
           <summary>Una propuesta fuera de acta</summary>
           <div id="covert-campaign-details" aria-live="polite"></div>

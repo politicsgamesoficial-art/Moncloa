@@ -117,4 +117,20 @@ dialog{background:var(--panel);color:var(--text);border:1px solid #46515a;border
 .victory-actions .country-link{color:#8e493c;margin:0}
 .victory-scandals{padding-left:20px;margin:12px 0 0}
 .victory-scandals li+li{margin-top:8px}
+.cabinet-panel.panel{margin-bottom:18px;padding:0 16px}
+.cabinet-panel summary,.cabinet-chooser summary{min-height:44px;padding:10px 0;cursor:pointer}
+.cabinet-panel summary,.setup-form .cabinet-chooser summary{color:var(--yellow)}
+.cabinet-panel[open] #cabinet-panel-details{border-top:1px solid var(--border);padding:12px 0 16px}
+.cabinet-chooser{margin:8px 0 14px}
+.cabinet-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(max(200px,30%),100%),1fr));gap:10px;margin-top:8px}
+.cabinet-ministry{min-width:0;padding:12px;border:1px solid var(--border);border-radius:8px;font-size:12px}
+.election-card .cabinet-ministry{border-color:#d5cec2}
+.cabinet-ministry h3{font-size:14px}
+.cabinet-ministry p{margin:4px 0}
+.cabinet-note{font-size:12px;color:var(--muted)}
+.election-card .cabinet-note{color:var(--paper-muted)}
+.cabinet-ministry select{width:100%;margin-top:8px;font-size:13px;min-height:40px}
+.cabinet-ministry .outline-button{margin-top:6px;min-height:38px}
+.cabinet-ministry .cabinet-alert{color:var(--red);font-weight:600;overflow-wrap:anywhere}
+.election-card .cabinet-alert,.election-card .coalition-cabinet-note{color:#8e493c}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
