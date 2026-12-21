@@ -1,4 +1,4 @@
-import { METRICS, REFORMS } from './content.js';
+import { GAME_MODES, METRICS, REFORMS } from './content.js';
 import { authorizeCovertCampaign, covertCampaignOffer } from './engine.js';
 import { nameGovernment, getDecision, getParliament, decide, passReform, nextTerm, electionForecast, loadGame, growthImpact, setInvestitureVote, resolveInvestiture } from './engine.js';
 import { tallyInvestiture, ELECTION_REFERENCE, ELECTION_ISSUES, BUDGET_SECTORS, PARTY_LOGOS, PLAYER_COLOR } from './politics.js';
@@ -233,6 +233,28 @@ function renderMetrics() {
   }).join('');
 }
 
+function renderOpeningInvestiture() {
+  const chamber = getParliament(state);
+  const { votes } = state.election;
+  const { yes } = tallyInvestiture(chamber, votes);
+  const atLimit = Object.keys(votes).length === GAME_MODES.medium.partners;
+  const offers = chamber.filter(party => party.id !== 'player' && party.seats > 0).map(party => {
+    const joined = votes[party.id] === 'yes';
+    return `<label><span><span class="legend-dot" style="background:${party.color}"></span>${esc(party.name)} · ${party.seats}</span>
+      <select data-investiture="${party.id}" aria-label="Pacto inicial con ${esc(party.name)}">
+        <option value="no" ${joined ? '' : 'selected'}>Sin acuerdo</option>
+        <option value="yes" ${joined ? 'selected' : atLimit ? 'disabled' : ''}>Apoyo</option>
+      </select></label>`;
+  }).join('');
+  $('#decision-panel').innerHTML = `<section class="election-card investiture-card">
+    <p class="eyebrow">MODO MEDIO · ANTES DEL PRIMER TRIMESTRE</p><h2 id="decision-title" tabindex="-1">Negocia la investidura inicial.</h2>
+    <p>Tienes ${state.ownSeats} escaños propios. Pacta con uno o dos socios para reunir 176 votos. El acuerdo garantiza 176 apoyos iniciales para las cuentas, no una mayoría propia.</p>
+    <p class="simulation-note">Los acuerdos de la partida son ficticios.</p>
+    <div class="investiture-parties">${offers}</div>
+    <p class="investiture-tally" role="status">${yes} síes de 176 necesarios${yes < 176 ? ` · faltan ${176 - yes}` : ' · mayoría alcanzada'}</p>
+    <button class="primary-button" data-action="opening-investiture" ${yes < 176 ? 'disabled' : ''}>Firmar el pacto y gobernar →</button></section>`;
+}
+
 function renderInvestiture() {
   const chamber = getParliament(state);
   const tally = tallyInvestiture(chamber, state.election.votes);
@@ -241,7 +263,8 @@ function renderInvestiture() {
 
 function renderDecision() {
   if (state.status === 'investiture') {
-    renderInvestiture();
+    if (state.elapsed === 0) renderOpeningInvestiture();
+    else renderInvestiture();
     return;
   }
   if (state.status !== 'playing') {
@@ -335,7 +358,7 @@ function renderCountryDetails() {
 function renderHistory() {
   const forecast = electionForecast(state);
   $('#legacy-summary').innerHTML = `<div class="legacy-overview"><div><strong>${state.elapsed}</strong><span>Trimestres gobernados</span></div><div><strong>${state.reforms.length}</strong><span>Reformas estructurales</span></div><div><strong>${number(state.stats.approval)}%</strong><span>Aprobación actual</span></div><div><strong>${state.election ? state.election.seats : `${forecast.low}–${forecast.high}`}</strong><span>${state.election ? 'Escaños en las urnas' : 'Previsión de escaños'}</span></div></div>`;
-  const completedTerms = Array.from({ length: state.status === 'playing' ? state.term - 1 : state.term }, (_, i) => i + 1);
+  const completedTerms = Array.from({ length: Math.floor(state.elapsed / 16) }, (_, i) => i + 1);
   $('#legacy-summary').innerHTML += `<div class="ideology-history">${completedTerms.map(term => governmentMap(state, term)).join('')}</div>`;
   $('#history').innerHTML = state.history.length ? [...state.history].reverse().map(item => {
     const date = period(item.turn - 1);
@@ -347,8 +370,10 @@ function renderAll() {
   const date = period(state.elapsed);
   $('#header-term').textContent = `LEGISLATURA ${String(state.term).padStart(2, '0')}`;
   const { partyName, presidentName, partyInitials, partyLogo } = state.identity;
-  $('#government-identity').innerHTML = `${partyBadge(partyLogo, partyInitials)}<span>Presidencia: ${esc(presidentName)} · Partido: ${esc(partyName)}</span>`;
-  $('#date-stamp').innerHTML = `<strong>${date.year}<span class="date-divider"></span>T${date.quarter}</strong><p>${state.status === 'playing' ? 'AÑO ' + (Math.floor(state.turn / 4) + 1) + ' DE MANDATO' : 'RESULTADO ELECTORAL'}</p>`;
+  $('#government-identity').innerHTML = `${partyBadge(partyLogo, partyInitials)}<span>Presidencia: ${esc(presidentName)} · Partido: ${esc(partyName)} · Modo ${GAME_MODES[state.mode].label}</span>`;
+  const dateContext = state.status === 'playing' ? 'AÑO ' + (Math.floor(state.turn / 4) + 1) + ' DE MANDATO' :
+    state.elapsed === 0 ? 'INVESTIDURA INICIAL' : 'RESULTADO ELECTORAL';
+  $('#date-stamp').innerHTML = `<strong>${date.year}<span class="date-divider"></span>T${date.quarter}</strong><p>${dateContext}</p>`;
   $('#sidebar-term').innerHTML = `<p class="eyebrow">EL RELOJ DE TU GOBIERNO</p><strong>Legislatura ${String(state.term).padStart(2, '0')}</strong><div class="term-progress" role="progressbar" aria-label="Progreso de la legislatura" aria-valuenow="${state.turn}" aria-valuemin="0" aria-valuemax="16"><span style="width:${state.turn / 16 * 100}%"></span></div><div class="term-meta"><span>${state.status === 'playing' ? `${16 - state.turn} trimestres para las urnas` : 'La ciudadanía ha decidido'}</span><span>${state.turn}/16</span></div>`;
   renderMetrics(); renderDecision(); renderCountryPanel(); renderChart(); renderParliament(); renderReforms(); renderCountryDetails(); renderHistory();
   $('#budget-panel').innerHTML = budgetChart(state);
@@ -363,6 +388,7 @@ function showView() {
   const view = ['despacho', 'pais', 'balance'].includes(route) ? route : 'despacho';
   const configuring = setupMode !== null;
   $('#government-setup').hidden = !configuring;
+  $('#setup-game-mode').hidden = setupMode !== 'new';
   $('#new-button').hidden = configuring;
   $('.main-nav').hidden = configuring;
   $('.nav-caption').hidden = configuring;
@@ -405,6 +431,11 @@ function renderPartyPreview() {
   $('#party-preview-badge').innerHTML = partyBadge(logo, initials || 'SIGLAS');
 }
 
+function renderModeHint() {
+  const mode = GAME_MODES[$('#game-mode').value];
+  $('#game-mode-hint').textContent = `${mode.seats} escaños propios. ${mode.description}`;
+}
+
 function resetGovernmentForm() {
   $('#setup-form').reset();
   if (setupMode === 'resume' && state.identity) {
@@ -413,6 +444,7 @@ function resetGovernmentForm() {
   }
   $('#setup-error').textContent = '';
   renderPartyPreview();
+  renderModeHint();
 }
 
 function startNewGameSetup() {
@@ -423,6 +455,8 @@ function startNewGameSetup() {
   $('#party-name').focus();
 }
 
+$('#game-mode').innerHTML = Object.entries(GAME_MODES).map(([id, mode]) => `<option value="${id}">${mode.label}</option>`).join('');
+$('#game-mode').addEventListener('change', renderModeHint);
 $('#party-logo-options').innerHTML = Object.entries(PARTY_LOGOS).map(([id, logo], index) =>
   `<label class="party-logo-choice"><input class="sr-only" type="radio" name="partyLogo" value="${id}"${index === 0 ? ' checked required' : ''}><span>${partyEmblem(id)}${esc(logo.label)}</span></label>`
 ).join('');
@@ -445,7 +479,8 @@ $('#setup-form').addEventListener('submit', event => {
     chartScope = 'current';
   }
   setupMode = null;
-  commitAction(named, starting ? 'Ya puedes tomar tu primera decisión.' : 'Puedes continuar tu mandato.');
+  commitAction(named, !starting ? 'Puedes continuar tu mandato.' :
+    named.status === 'investiture' ? 'Negocia los apoyos para formar gobierno.' : 'Ya puedes tomar tu primera decisión.');
   location.hash = 'despacho';
   showView();
   $('#decision-title').focus();
@@ -565,6 +600,9 @@ $('#main').addEventListener('click', event => {
       : 'Medida firmada. El país avanza un trimestre; consulta las consecuencias o sigue gobernando.');
     $('#decision-title').focus({ preventScroll: true });
     if (matchMedia('(max-width: 720px)').matches) $('#decision-panel').scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+  } else if (button.dataset.action === 'opening-investiture') {
+    commitAction(resolveInvestiture(state), 'Pacto inicial aprobado. Ya puedes tomar tu primera decisión.');
+    $('#decision-title').focus({ preventScroll: true });
   } else if (button.dataset.action === 'investiture') {
     const result = resolveInvestiture(state);
     commitAction(result, result.status === 'won' ? 'Investidura aprobada. Puedes formar gobierno.' : 'La investidura no ha obtenido la confianza de la cámara.');

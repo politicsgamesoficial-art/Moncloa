@@ -1,4 +1,4 @@
-import { DECISIONS, METRICS, REFORMS, EVENTS } from './content.js';
+import { DECISIONS, METRICS, REFORMS, EVENTS, GAME_MODES } from './content.js';
 import { COVERT_CAMPAIGN_SCANDAL } from './scandals.js';
 import { SCANDALS } from './scandals.js';
 import { allocateParliament, simulateOpposition, tallyInvestiture, ELECTION_ISSUES, INITIAL_BUDGET, BUDGET_SECTORS, PARTIES, PARTY_LOGOS, redistributeBudget } from './politics.js';
@@ -149,17 +149,22 @@ function schedule(name, id, started, delayed, infrastructure) {
   };
 }
 
-export function createGame(seed = Date.now()) {
+const validGameMode = mode => typeof mode === 'string' && Object.hasOwn(GAME_MODES, mode);
+
+export function createGame(seed = Date.now(), mode = 'easy') {
+  if (!validGameMode(mode)) throw new Error('Modo de juego desconocido.');
   const normalizedSeed = (Number(seed) >>> 0) || 2028;
   const { deck, seed: nextSeed } = makeDeck(normalizedSeed, true);
   const stats = Object.fromEntries(Object.entries(METRICS).map(([key, metric]) => [key, metric.start]));
+  stats.seats = GAME_MODES[mode].seats;
+  const election = mode === 'medium' ? { seats: stats.seats, vote: round(stats.seats / 3.5), term: 1, won: null, votes: {} } : null;
   const groups = createGroups(stats);
   return {
     version: 3, seed: nextSeed, term: 1, turn: 0, elapsed: 0,
-    ownSeats: stats.seats, opposition: null, budget: { ...INITIAL_BUDGET }, budgetSince: 0, policyLog: [],
+    mode, ownSeats: stats.seats, opposition: null, budget: { ...INITIAL_BUDGET }, budgetSince: 0, policyLog: [],
     sectors: createSectors(), sectorsSince: 0,
-    status: 'playing', stats, groups, societySince: 0, deck, projects: [], reforms: [], reformUsed: false,
-    quarterNotes: [], history: [], timeline: [{ turn: 0, stats: { ...stats }, groups }], election: null,
+    status: election ? 'investiture' : 'playing', stats, groups, societySince: 0, deck, projects: [], reforms: [], reformUsed: false,
+    quarterNotes: [], history: [], timeline: [{ turn: 0, stats: { ...stats }, groups }], election,
   };
 }
 
@@ -177,7 +182,7 @@ function validPartyLogo(logo) {
   return typeof logo === 'string' && Object.hasOwn(PARTY_LOGOS, logo);
 }
 
-export function nameGovernment(state, { partyName, presidentName, partyInitials, partyLogo }) {
+export function nameGovernment(state, { partyName, presidentName, partyInitials, partyLogo, mode }) {
   const identity = {
     partyName: typeof partyName === 'string' ? partyName.trim() : partyName,
     presidentName: typeof presidentName === 'string' ? presidentName.trim() : presidentName,
@@ -188,7 +193,7 @@ export function nameGovernment(state, { partyName, presidentName, partyInitials,
   if (!validGovernmentName(identity.presidentName)) throw new Error('Escribe un nombre válido para la presidencia (de 1 a 60 caracteres).');
   if (!validPartyInitials(identity.partyInitials)) throw new Error('Escribe siglas de 1 a 10 caracteres: letras y números, con guiones entre ellos.');
   if (!validPartyLogo(identity.partyLogo)) throw new Error('Elige un logo del catálogo.');
-  return { ...(state ?? createGame()), identity };
+  return { ...(state ?? createGame(undefined, mode)), identity };
 }
 
 function amplifyScandalLosses(effects) {
@@ -423,12 +428,30 @@ export function decide(state, optionId) {
 
 export function setInvestitureVote(state, partyId, vote) {
   if (state.status !== 'investiture') throw new Error('No hay una investidura pendiente.');
+  if (state.elapsed === 0) {
+    if (!PARTIES.some(party => party.id === partyId) || !['yes', 'no'].includes(vote)) throw new Error('Acuerdo de investidura inválido.');
+    const votes = { ...state.election.votes };
+    if (vote === 'yes') votes[partyId] = vote;
+    else delete votes[partyId];
+    if (Object.keys(votes).length > GAME_MODES.medium.partners) throw new Error('El pacto inicial admite hasta dos socios.');
+    return { ...state, election: { ...state.election, votes } };
+  }
   if (!PARTIES.some(party => party.id === partyId) || !['yes', 'no', 'abstain'].includes(vote)) throw new Error('Acuerdo de investidura inválido.');
   return { ...state, election: { ...state.election, votes: { ...state.election.votes, [partyId]: vote } } };
 }
 
 export function resolveInvestiture(state) {
   if (state.status !== 'investiture') throw new Error('No hay una investidura pendiente.');
+  if (state.elapsed === 0) {
+    const { yes } = tallyInvestiture(getParliament(state), state.election.votes);
+    if (yes < 176) throw new Error('El pacto inicial requiere 176 votos afirmativos.');
+    // El pacto compromete una mayoría para las cuentas, no un cheque en blanco de los socios.
+    const stats = { ...state.stats, seats: 176 };
+    return {
+      ...state, status: 'playing', election: null, stats, timeline: [{ ...state.timeline[0], stats }],
+      quarterNotes: [`Investidura inicial: ${yes} diputados la respaldan. El pacto compromete 176 apoyos para las cuentas.`],
+    };
+  }
   const investiture = tallyInvestiture(getParliament(state), state.election.votes);
   return { ...state, status: investiture.won ? 'won' : 'lost', election: { ...state.election, won: investiture.won, investiture } };
 }
@@ -512,6 +535,15 @@ function validGroupEffects(effects) {
 function validGrowth(report) {
   return record(report) && ['growth', 'unemployment', 'debtGrowth', 'debtBase', 'debtServices', 'debtTotal'].every(key => finite(report[key]) && Math.abs(report[key]) <= 1000) && record(report.incomeRates) && Object.keys(HOUSEHOLDS).every(key => finite(report.incomeRates[key]) && Math.abs(report.incomeRates[key]) <= 100);
 }
+function validOpeningInvestiture(state) {
+  const result = state.election;
+  return state.mode === 'medium' && state.ownSeats === GAME_MODES.medium.seats && state.stats.seats === state.ownSeats &&
+    record(result) && result.term === 1 && result.seats === state.ownSeats && result.vote === round(result.seats / 3.5) &&
+    result.won === null && result.investiture === undefined && record(result.votes) &&
+    Object.keys(result.votes).length <= GAME_MODES.medium.partners &&
+    Object.entries(result.votes).every(([id, vote]) => vote === 'yes' && PARTIES.some(party => party.id === id));
+}
+
 function validCovertCampaign(state) {
   const campaign = state.covertCampaign;
   return campaign === undefined || (record(campaign) &&
@@ -637,10 +669,14 @@ export function loadGame(raw) {
   if (!Array.isArray(state.reforms) || !state.reforms.every(id => reformById.has(id)) || new Set(state.reforms).size !== state.reforms.length || typeof state.reformUsed !== 'boolean') return null;
   if (!Array.isArray(state.quarterNotes) || !state.quarterNotes.every(text)) return null;
   if (!validCovertCampaign(state)) return null;
+  if (state.mode === undefined) state.mode = 'easy';
+  if (!validGameMode(state.mode)) return null;
   if (!Array.isArray(state.history) || state.history.length !== state.elapsed || !state.history.every(validHistory)) return null;
   if (!Array.isArray(state.timeline) || state.timeline.length !== state.elapsed + 1 || !state.timeline.every((item, index) => record(item) && item.turn === index && validStats(item.stats) && (item.groups === undefined || validGroups(item.groups)))) return null;
   if (!validOpposition(state.opposition, state.elapsed) || !validSectors(state)) return null;
-  if (state.turn < TERMS) {
+  if (state.elapsed === 0 && state.status === 'investiture') {
+    if (!validOpeningInvestiture(state)) return null;
+  } else if (state.turn < TERMS) {
     if (state.status !== 'playing' || state.election !== null) return null;
   } else {
     const result = state.election;

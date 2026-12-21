@@ -10,6 +10,12 @@ export const METRICS = {
   seats: { label: 'Apoyo parlamentario', unit: 'escaños', min: 0, max: 350, start: 178, better: 1, description: 'Diputados que apoyan al gobierno. Necesitas 176 para aprobar reformas.' },
 };
 
+export const GAME_MODES = {
+  easy: { label: 'Fácil', seats: METRICS.seats.start, description: 'Puedes aprobar reformas y presupuestos con tu mayoría propia.' },
+  medium: { label: 'Medio', seats: 165, partners: 2, description: 'Negocia la investidura y el apoyo a las cuentas con uno o dos socios.' },
+  hard: { label: 'Difícil', seats: 2, description: 'Asumes el gobierno en minoría, sin apoyos para aprobar las cuentas por tu cuenta.' },
+};
+
 const option = (id, label, description, effects, delayed = null, advantage, disadvantage, groupEffects) => ({ id, label, description, effects, delayed, advantage, disadvantage, groupEffects });
 const later = (turns, effects, text) => ({ turns, effects, text });
 

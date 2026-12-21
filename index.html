@@ -54,6 +54,11 @@
             </div>
             <label for="president-name">Nombre del presidente o presidenta</label>
             <input id="president-name" name="presidentName" type="text" maxlength="60" required autocomplete="off" placeholder="Ej. Lucía Martín">
+            <div id="setup-game-mode">
+              <label for="game-mode">Modo de juego</label>
+              <select id="game-mode" name="mode" aria-describedby="game-mode-hint"></select>
+              <p class="muted small" id="game-mode-hint"></p>
+            </div>
             <fieldset class="party-logo-picker">
               <legend>Logo del partido</legend>
               <div id="party-logo-options" class="party-logo-options"></div>
