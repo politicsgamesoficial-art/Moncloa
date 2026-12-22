@@ -26,12 +26,18 @@ export const PARTIES = [
 ];
 
 export const PARTY_LOGOS = {
-  star: { label: 'Estrella', path: 'M12 3 14.8 8.6 21 9.5 16.5 13.8 17.6 20 12 17.1 6.4 20 7.5 13.8 3 9.5 9.2 8.6Z' },
   sun: { label: 'Sol', path: 'M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4m0-14.2-1.4 1.4M6.3 17.7l-1.4 1.4M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0Z' },
   leaf: { label: 'Hoja', path: 'M20 4c-8 0-15 3-15 10a5 5 0 0 0 5 5c7 0 10-7 10-15ZM4 21l10-10' },
   mountain: { label: 'Montaña', path: 'M2 19 9 6l4 7 2-3 7 9ZM7 10l2 2 2-2' },
   bridge: { label: 'Puente', path: 'M2 17h20M5 7v13m14-13v13M2 12c1.4 0 2.3-1.1 3-3 2 4.5 4.3 6.5 7 6.5s5-2 7-6.5c.7 1.9 1.6 3 3 3' },
   compass: { label: 'Brújula', path: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM16 8l-2 6-6 2 2-6Z' },
+  lighthouse: { label: 'Faro', path: 'M8 11V7l4-4 4 4v4M8 11h8l2 10H6l2-10Zm2 10v-4h4v4M3 9l2-1m14 0 2 1' },
+  scales: { label: 'Balanza', path: 'M12 3v18m-5 0h10M4 7h16M6 7l-4 8a4.5 4.5 0 0 0 8 0L6 7Zm12 0-4 8a4.5 4.5 0 0 0 8 0l-4-8Z' },
+  book: { label: 'Libro', path: 'M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1Zm0 0v14' },
+  shield: { label: 'Escudo', path: 'M12 3 4 6v5c0 5 3 8 8 10 5-2 8-5 8-10V6l-8-3Zm-3 9 2 2 4-4' },
+  waves: { label: 'Olas', path: 'M2 7q2.5-3 5 0t5 0 5 0 5 0M2 12q2.5-3 5 0t5 0 5 0 5 0M2 17q2.5-3 5 0t5 0 5 0 5 0' },
+  torch: { label: 'Antorcha', path: 'M12 2c1 3-2.5 4.5-1 7 1.5-1 2-2 2-3 2 1.5 3 3 3 4.5a4 4 0 0 1-8 0c0-3 2-5 4-8.5ZM7 17h10m-8 0 2 5h2l2-5' },
+  gear: { label: 'Engranaje', path: 'M9 3h6v3l2 1 2.6-1.5 2 3.5L19 10.5v3l2.6 1.5-2 3.5L17 17l-2 1v3H9v-3l-2-1-2.6 1.5-2-3.5L5 13.5v-3L2.4 9l2-3.5L7 7l2-1V3ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z' },
 };
 
 // Hamilton/restos mayores: la suma entera es exacta, también con un solo escaño libre.

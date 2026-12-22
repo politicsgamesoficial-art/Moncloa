@@ -1052,6 +1052,8 @@ function readGame(raw) {
   if (!record(state) || ![1, 2, 3, 4, SAVE_VERSION].includes(state.version) || !int(state.seed) || state.seed > 4294967295 || state.seed === 0 || !int(state.term) || state.term < 1 || !int(state.turn) || state.turn > TERMS || !int(state.elapsed) || !validElectionCalendar(state) || !validStats(state.stats)) return null;
   if (state.identity !== undefined) {
     if (!record(state.identity)) return null;
+    // La estrella ya no se ofrece, pero las partidas que la usaban siguen siendo válidas.
+    if (state.identity.partyLogo === 'star') state.identity.partyLogo = 'sun';
     const { partyName, presidentName, partyInitials, partyLogo } = state.identity;
     if (!validGovernmentName(partyName) || !validGovernmentName(presidentName)) return null;
     // Los guardados anteriores solo incluían los nombres.
