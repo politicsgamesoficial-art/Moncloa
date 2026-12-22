@@ -26,6 +26,8 @@ test('los Presupuestos distinguen mayoría propia, apoyos pactados y falta de ma
       assert.equal(next.elapsed, 1);
       assert.equal(next.history[0].optionId, 'budget-majority');
     } else {
+      assert.ok(budget.proposedOptions.some(option => option.id === 'budget-majority'),
+        'la propuesta se debe poder mostrar aunque falten votos');
       assert.ok(!budget.options.some(option => option.id === 'budget-majority'));
       assert.throws(() => decide(game, 'budget-majority'), /opción/);
     }
