@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allocateParliament, tallyInvestiture, redistributeBudget, INITIAL_BUDGET, governmentProfile, PARTIES, ELECTION_ISSUES, simulateOpposition, proposalSupportFor, investiturePlan, fundInvestitureBudget } from '../src/politics.js';
+import { allocateParliament, tallyInvestiture, redistributeBudget, INITIAL_BUDGET, governmentProfile, PARTIES, ELECTION_ISSUES, simulateOpposition, proposalSupportFor, investiturePlan, fundInvestitureBudget, parliamentaryBallot } from '../src/politics.js';
+import { DECISIONS } from '../src/content.js';
 
 // Detect lost/duplicated seats and rounding that gives the player somebody else's seats.
 test('la cámara conserva 350 escaños y la cuota propia en todos los límites', () => {
@@ -84,6 +85,40 @@ test('la propuesta muestra varios respaldos documentados y no incluye partidos q
   const surpassed = first.map(party => ['erc', 'bildu', 'junts', 'pnv'].includes(party.id) ? { ...party, seats: 15 } : party);
   assert.deepEqual(support(surpassed), ['psoe']);
   assert.deepEqual(support(allocateParliament(350)), []);
+});
+
+test('la votación reparte todos los escaños rivales una sola vez sin incluir al jugador', () => {
+  const chamber = allocateParliament(2);
+  const decision = DECISIONS.find(item => item.id === 'housing');
+  const ballot = parliamentaryBallot(chamber, decision, true);
+  assert.deepEqual(ballot.government, ['pp', 'vox']);
+  assert.deepEqual(ballot.votes.map(vote => vote.id), chamber.filter(p => p.id !== 'player' && p.seats > 0).map(p => p.id));
+  assert.equal(ballot.votes.reduce((sum, vote) => sum + vote.seats, 0), 348);
+  assert.equal(Object.values(ballot.support).reduce((sum, seats) => sum + seats, 0), 348);
+  for (const option of decision.options) {
+    assert.equal(ballot.support[option.id], ballot.votes.filter(vote => vote.optionId === option.id).reduce((sum, vote) => sum + vote.seats, 0));
+  }
+  assert.deepEqual(parliamentaryBallot(chamber, decision, true), ballot);
+});
+
+test('la coalición inicial coincide en una rebaja fiscal pero puede dividirse en defensa', () => {
+  const chamber = allocateParliament(2);
+  const tax = parliamentaryBallot(chamber, DECISIONS.find(item => item.id === 'tax'), true);
+  const choice = (ballot, id) => ballot.votes.find(vote => vote.id === id).optionId;
+  assert.equal(choice(tax, 'pp'), 'tax-cut');
+  assert.equal(choice(tax, 'vox'), 'tax-cut');
+  const defense = parliamentaryBallot(chamber, DECISIONS.find(item => item.id === 'defense'), true);
+  assert.notEqual(choice(defense, 'pp'), choice(defense, 'vox'));
+});
+
+test('tras elecciones puede formarse otro gobierno cuando PP y Vox pierden la mayoría', () => {
+  const seats = { pp: 80, vox: 25, psoe: 140, frente: 40, player: 65 };
+  const chamber = [...PARTIES, { id: 'player', name: 'Tu partido', color: '#000' }]
+    .map(party => ({ ...party, seats: seats[party.id] ?? 0 }));
+  const ballot = parliamentaryBallot(chamber, DECISIONS.find(item => item.id === 'housing'), false);
+  assert.ok(ballot.government.includes('psoe'));
+  assert.ok(ballot.government.includes('frente'));
+  assert.ok(!ballot.government.includes('pp') && !ballot.government.includes('vox'));
 });
 
 test('investidura por mayoría absoluta, simple con abstenciones y empate rechazado', () => {

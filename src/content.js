@@ -15,7 +15,7 @@ export const METRICS = {
 export const GAME_MODES = {
   easy: { label: 'Fácil', seats: METRICS.seats.start, description: 'Puedes aprobar reformas y presupuestos con tu mayoría propia.' },
   medium: { label: 'Medio', seats: 165, partners: 2, description: 'Negocia la investidura y el apoyo a las cuentas con uno o dos socios.' },
-  hard: { label: 'Difícil', seats: 2, description: 'Asumes el gobierno en minoría, sin apoyos para aprobar las cuentas por tu cuenta.' },
+  hard: { label: 'Difícil', seats: 2, description: 'Empiezas en la oposición con dos diputados. Vota en el Congreso y busca la investidura tras las elecciones.' },
 };
 
 const option = (id, label, description, effects, delayed = null, advantage, disadvantage, groupEffects) => ({ id, label, description, effects, delayed, advantage, disadvantage, groupEffects });

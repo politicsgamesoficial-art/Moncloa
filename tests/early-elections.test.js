@@ -65,7 +65,7 @@ test('perder escaños resta aprobación, confianza y cohesión después del recu
 });
 
 test('ganar escaños no penaliza y la nueva legislatura arranca desde su fecha real', () => {
-  const ready = opinion(advance(createGame(11, 'hard'), 5), 87);
+  const ready = opinion(advance(createGame(11), 5), 87);
   const elected = reload(step(callEarlyElection(ready)));
   assert.equal(elected.status, 'won');
   assert.ok(elected.ownSeats > ready.ownSeats);
