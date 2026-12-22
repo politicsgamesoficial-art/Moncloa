@@ -1,3 +1,5 @@
+import { moreDecisions } from './questions.js';
+
 export const METRICS = {
   approval: { label: 'Aprobación', unit: '%', min: 0, max: 100, start: 52, better: 1, description: 'Respaldo ciudadano a tu gobierno. Influye en el resultado electoral.' },
   growth: { label: 'Crecimiento', unit: '%', min: -12, max: 12, start: 1.9, better: 1, description: 'Evolución anual del PIB simulado. Ayuda a reducir el paro y la deuda.' },
@@ -8,6 +10,12 @@ export const METRICS = {
   climate: { label: 'Transición ecológica', unit: '/100', min: 0, max: 100, start: 49, better: 1, description: 'Resiliencia frente a la sequía y avance de la descarbonización.' },
   trust: { label: 'Confianza institucional', unit: '/100', min: 0, max: 100, start: 57, better: 1, description: 'Credibilidad de las instituciones. Cuenta en las urnas junto a la aprobación y la cohesión.' },
   seats: { label: 'Apoyo parlamentario', unit: 'escaños', min: 0, max: 350, start: 178, better: 1, description: 'Diputados que apoyan al gobierno. Necesitas 176 para aprobar reformas.' },
+};
+
+export const GAME_MODES = {
+  easy: { label: 'Fácil', seats: METRICS.seats.start, description: 'Puedes aprobar reformas y presupuestos con tu mayoría propia.' },
+  medium: { label: 'Medio', seats: 165, partners: 2, description: 'Negocia la investidura y el apoyo a las cuentas con uno o dos socios.' },
+  hard: { label: 'Difícil', seats: 2, description: 'Asumes el gobierno en minoría, sin apoyos para aprobar las cuentas por tu cuenta.' },
 };
 
 const option = (id, label, description, effects, delayed = null, advantage, disadvantage, groupEffects) => ({ id, label, description, effects, delayed, advantage, disadvantage, groupEffects });
@@ -286,6 +294,7 @@ export const DECISIONS = [
       option('digital-alternative', 'Simplificar trámites y compartir datos con consentimiento', 'La administración eliminará documentos duplicados y compartirá información entre organismos con consentimiento; simplifica gestiones, pero exige adaptar sistemas y establecer controles de privacidad.', {"debt":0.6,"services":3,"trust":2,"growth":0.1}, null, 'Reduce documentos y desplazamientos innecesarios.', 'Adaptar sistemas y proteger datos exige inversión.', { low: { approval: 1, income: 5, security: 1 }, middle: { approval: 1, income: 5, security: 1 }, high: { approval: 0, income: 0, security: 0 } }),
     ],
   },
+  ...moreDecisions(option, later),
 ];
 
 export const REFORMS = [

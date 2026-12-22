@@ -69,8 +69,15 @@ dialog{background:var(--panel);color:var(--text);border:1px solid #46515a;border
 .sector-item small{font-size:11px;color:var(--muted)}
 .sector-item small.good{color:var(--green)}
 .sector-item small.bad{color:#f3a295}
+.structural-panel{grid-column:1/-1}
+.proposal-matches{display:inline-flex;gap:6px;vertical-align:middle;margin-inline:6px}
+.proposal-dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--party-color);box-shadow:0 0 0 1px var(--border)}
+.reference-table{border-collapse:collapse;width:100%;margin:8px 0;font-size:12px}
+.reference-table th,.reference-table td{border-bottom:1px solid var(--border);padding:6px 4px;text-align:left;overflow-wrap:anywhere}
+.reference-table td{text-align:right;font-variant-numeric:tabular-nums}
 .ideology-history{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-bottom:20px}.ideology-map{display:block;width:100%;height:auto;max-width:430px;margin:auto}.ideology-field{fill:var(--panel-soft);stroke:var(--border)}.ideology-axis{fill:none;stroke:var(--muted);stroke-dasharray:4 4}.ideology-label{fill:var(--muted);font-size:9px;font-family:inherit}.ideology-position{fill:var(--yellow);stroke:var(--text);stroke-width:2}.election-card .ideology-panel{margin:20px 0;text-align:left}.election-card .ideology-panel h2{font-family:inherit;font-size:14px;line-height:1.5;letter-spacing:0;margin:0;color:var(--text)}.option-content .option-ideology{color:#785d34;font-size:10px;font-weight:600;letter-spacing:.3px}
 .investiture-parties{display:grid;gap:10px;margin:18px 0}.investiture-parties label{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px}.investiture-parties select{max-width:55%;font-size:12px}.investiture-tally{font-weight:600;color:var(--yellow)}.investiture-card .simulation-note{font-size:11px;line-height:1.7}.investiture-card>.primary-button{margin-top:18px}
+.investiture-parties small{display:block;color:var(--muted);line-height:1.4;margin-top:3px}
 @media(max-width:1050px){.budget-layout{grid-template-columns:1fr}.budget-chart{max-width:155px}.budget-table{font-size:12px}}
 @media(max-width:720px){.finance-grid{grid-template-columns:1fr}.budget-layout{grid-template-columns:minmax(100px,.8fr) minmax(0,1.3fr)}.country-panel .map-wrapper{grid-column:1/-1;grid-row:auto;width:100%;min-height:0;margin:10px 0}.country-panel .map-wrapper .spain-map{max-height:340px}.country-panel .map-note{grid-column:1/-1;grid-row:auto}.country-panel .country-link{grid-column:1/-1}.ideology-history{grid-template-columns:1fr}.budget-table{font-size:11px}.investiture-parties label{align-items:flex-start}}
 @media(max-width:420px){.budget-layout{grid-template-columns:1fr}.budget-chart{max-width:150px}.investiture-parties label{flex-direction:column}.investiture-parties select{max-width:100%;width:100%}}
@@ -106,4 +113,44 @@ dialog{background:var(--panel);color:var(--text);border:1px solid #46515a;border
 .own-party .party-legend-name{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px}
 .own-party .party-badge{font-size:10px;padding:2px 6px}
 .own-party .party-emblem{width:15px;height:15px}
+.covert-campaign.panel{margin-bottom:18px;padding:0 16px}
+.covert-campaign summary{padding:10px 0;min-height:44px;color:var(--yellow);cursor:pointer}
+#covert-campaign-details{padding:12px 0 16px;border-top:1px solid var(--border);font-size:13px;color:var(--muted)}
+#covert-campaign-details p:not(:first-child){margin-top:8px}
+#covert-campaign-details strong{color:var(--text)}
+#covert-campaign-details .danger-button{margin-top:12px;min-height:44px}
+.victory-card h1{font-family:Georgia,serif;font-size:clamp(34px,6vw,64px);font-weight:400;line-height:1.05;margin:12px 0}
+.victory-card h2{font-size:clamp(20px,3vw,27px);margin-top:24px}
+.victory-card .victory-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:12px;margin:16px 0}
+.victory-grid div{padding:10px 12px;border:1px solid #d5cec2;border-radius:6px}
+.victory-grid dt{font-size:12px;color:var(--paper-muted)}
+.victory-grid dd{margin:4px 0 0;font-weight:600;font-size:18px}
+.victory-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.victory-actions .country-link{color:#8e493c;margin:0}
+.victory-scandals{padding-left:20px;margin:12px 0 0}
+.victory-scandals li+li{margin-top:8px}
+.decision-footer .early-election-button{margin-top:12px;min-height:44px;color:#635342;border-color:#a5967f}
+.decision-footer .early-election-button:hover{color:#3f3021;border-color:#635342}
+#early-election-dialog .save-actions button{min-height:44px}
+#account-button{white-space:nowrap;min-height:44px}
+#account-button.account-active{color:var(--green);border-color:var(--green)}
+#account-dialog button{min-height:44px}
+#account-identity{overflow-wrap:anywhere}
+@media(max-width:380px){.topbar{height:auto;min-height:55px;flex-wrap:wrap;gap:4px 12px;padding-block:6px}.topbar .top-actions{flex-wrap:nowrap;gap:8px}}
+.cabinet-panel.panel{margin-bottom:18px;padding:0 16px}
+.cabinet-panel summary,.cabinet-chooser summary{min-height:44px;padding:10px 0;cursor:pointer}
+.cabinet-panel summary,.setup-form .cabinet-chooser summary{color:var(--yellow)}
+.cabinet-panel[open] #cabinet-panel-details{border-top:1px solid var(--border);padding:12px 0 16px}
+.cabinet-chooser{margin:8px 0 14px}
+.cabinet-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(max(200px,30%),100%),1fr));gap:10px;margin-top:8px}
+.cabinet-ministry{min-width:0;padding:12px;border:1px solid var(--border);border-radius:8px;font-size:12px}
+.election-card .cabinet-ministry{border-color:#d5cec2}
+.cabinet-ministry h3{font-size:14px}
+.cabinet-ministry p{margin:4px 0}
+.cabinet-note{font-size:12px;color:var(--muted)}
+.election-card .cabinet-note{color:var(--paper-muted)}
+.cabinet-ministry select{width:100%;margin-top:8px;font-size:13px;min-height:40px}
+.cabinet-ministry .outline-button{margin-top:6px;min-height:38px}
+.cabinet-ministry .cabinet-alert{color:var(--red);font-weight:600;overflow-wrap:anywhere}
+.election-card .cabinet-alert,.election-card .coalition-cabinet-note{color:#8e493c}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}

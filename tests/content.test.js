@@ -4,6 +4,31 @@ import { DECISIONS, REFORMS, EVENTS, METRICS } from '../src/content.js';
 
 const options = DECISIONS.flatMap(decision => decision.options);
 
+test('la red distingue obras tardías, ayudas industriales y gestión de demanda', () => {
+  const grid = DECISIONS.find(decision => decision.id === 'electric-grid');
+  const get = id => grid.options.find(item => item.id === id);
+  const investment = get('grid-invest');
+  const aid = get('grid-industry-aid');
+  const market = get('grid-market');
+  const demand = get('grid-demand');
+  assert.ok(investment.infrastructure && investment.delayed?.sectorEffects?.energy > 0);
+  assert.ok(investment.effects.debt > 0 && investment.delayed.turns > 0);
+  assert.ok(!aid.infrastructure && aid.effects.debt > 0);
+  assert.ok(market.effects.trust || market.effects.growth);
+  assert.ok(demand.delayed?.sectorEffects?.energy > 0);
+  assert.equal(new Set([investment, aid, market, demand].map(item => JSON.stringify(item.effects))).size, 4);
+});
+
+test('las decisiones extraordinarias ofrecen ahorro de deuda con costes', () => {
+  const relief = DECISIONS.filter(decision => decision.debtRelief);
+  assert.ok(relief.length >= 4);
+  for (const decision of relief) {
+    assert.ok(decision.options.some(item => item.effects.debt < 0 &&
+      (item.effects.services < 0 || item.effects.approval < 0 || item.effects.growth < 0 || item.effects.unemployment > 0)));
+    assert.ok(decision.options.some(item => (item.effects.debt ?? 0) >= 0));
+  }
+});
+
 test('la financiación europea no elimina deuda sin coste y genera beneficios posteriores', () => {
   const europe = DECISIONS.find(decision => decision.id === 'europe');
   const reform = europe.options.find(option => option.id === 'europe-reform');

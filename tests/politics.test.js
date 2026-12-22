@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allocateParliament, tallyInvestiture, redistributeBudget, INITIAL_BUDGET, governmentProfile, PARTIES, ELECTION_ISSUES, simulateOpposition } from '../src/politics.js';
+import { allocateParliament, tallyInvestiture, redistributeBudget, INITIAL_BUDGET, governmentProfile, PARTIES, ELECTION_ISSUES, simulateOpposition, proposalSupportFor, investiturePlan, fundInvestitureBudget } from '../src/politics.js';
 
 // Detect lost/duplicated seats and rounding that gives the player somebody else's seats.
 test('la cámara conserva 350 escaños y la cuota propia en todos los límites', () => {
@@ -59,6 +59,11 @@ test('las crisis de hogares y sectores alteran prioridades y cámara con la mism
     assert.ok(result.issues.every(issue => typeof ELECTION_ISSUES[issue] === 'string'));
   }
   assert.deepEqual(simulateOpposition(stats, groups, sectors), baseline);
+  // Para 2050, las brechas medidas del PSOE y la composición adulta
+  // proyectada añaden unas 548 unidades de peso. Solo la edad añadiría unas 543.
+  const olderElectorate = simulateOpposition(stats, groups, sectors, { elapsed: 88 });
+  assert.ok(Math.abs(olderElectorate.weights.psoe - baseline.weights.psoe - 548) <= 1);
+  assert.equal(olderElectorate.weights.erc, baseline.weights.erc);
   assert.equal(JSON.stringify({ stats, groups, sectors }), before);
   assert.notDeepEqual(crisis.issues, baseline.issues);
   assert.notDeepEqual(allocateParliament(175, crisis.weights), allocateParliament(175, baseline.weights));
@@ -68,6 +73,17 @@ test('las crisis de hogares y sectores alteran prioridades y cámara con la mism
   assert.equal(ruralCrisis.issues[0], 'agriculture');
   assert.equal(digitalCrisis.issues[0], 'technology');
   assert.notDeepEqual(allocateParliament(175, ruralCrisis.weights), allocateParliament(175, digitalCrisis.weights));
+});
+
+test('la propuesta muestra varios respaldos documentados y no incluye partidos que salen del top seis', () => {
+  const support = chamber => proposalSupportFor(chamber, 'housing-public').map(item => item.id);
+  const first = allocateParliament(175);
+  assert.deepEqual(support(first), ['psoe', 'frente']);
+  const changed = first.map(party => party.id === 'frente' ? { ...party, seats: 0 } : party);
+  assert.deepEqual(support(changed), ['psoe']);
+  const surpassed = first.map(party => ['erc', 'bildu', 'junts', 'pnv'].includes(party.id) ? { ...party, seats: 15 } : party);
+  assert.deepEqual(support(surpassed), ['psoe']);
+  assert.deepEqual(support(allocateParliament(350)), []);
 });
 
 test('investidura por mayoría absoluta, simple con abstenciones y empate rechazado', () => {
@@ -82,6 +98,16 @@ test('investidura por mayoría absoluta, simple con abstenciones y empate rechaz
   assert.deepEqual(tallyInvestiture(chamber, { a: 'abstain', b: 'abstain', c: 'no' }),
     { yes: 80, no: 80, abstain: 190, won: false, round: 2 });
   assert.equal(tallyInvestiture(chamber, {}).won, false);
+});
+
+test('todos los socios del pacto ganan prioridad a costa de las partidas no comprometidas', () => {
+  const chamber = allocateParliament(175);
+  const plan = investiturePlan(chamber, { pp: 'yes', bildu: 'abstain' }, 80, INITIAL_BUDGET);
+  const budget = fundInvestitureBudget(INITIAL_BUDGET, plan);
+  assert.equal(budget.infrastructure, 16);
+  assert.equal(budget.social, 32);
+  assert.ok(budget.health < INITIAL_BUDGET.health);
+  assert.ok(Math.abs(Object.values(budget).reduce((sum, share) => sum + share, 0) - 100) < 1e-9);
 });
 
 test('las prioridades presupuestarias cambian sin crear porcentajes negativos ni perder gasto', () => {

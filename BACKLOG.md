@@ -9,8 +9,8 @@
 ## Decisiones de diseño
 
 - El hemiciclo contiene exactamente 350 diputados. El partido del jugador es marrón. Los demás se reparten los escaños restantes por restos mayores: la primera cámara usa los resultados publicados por RTVE el 29 de noviembre de 2026; las siguientes responden a la sociedad y a la economía de la partida. No se presupone que el jugador tenga la mitad.
-- Distinguir escaños propios (solo cambian en elecciones), apoyos para reformas (pueden cambiar por pactos) y aprobación ciudadana. En segunda investidura basta con más síes que noes, no necesariamente 176 síes; permitir negociar votos y abstenciones de partidos concretos.
-- El presupuesto es un reparto simulado del gasto, no contabilidad oficial en euros. Sus porcentajes suman 100 y las medidas cambian sus prioridades.
+- Distinguir escaños propios (solo cambian en elecciones), apoyos para reformas y aprobación ciudadana. En segunda investidura basta con más síes que noes. Los apoyos y las abstenciones requieren pactos dentro del margen de negociación; las concesiones presupuestarias y su coste se aplican si se obtiene el mandato.
+- El presupuesto es un reparto simulado del gasto, no contabilidad oficial en euros. Sus porcentajes suman 100 y las medidas cambian sus prioridades. Los intereses y las pensiones adicionales pueden dejar a sanidad, educación y protección social con financiación insuficiente, lo que deteriora los servicios cada trimestre.
 - La proyección de deuda usa las reglas económicas actuales y los proyectos ya comprometidos, sin anticipar decisiones ni crisis aleatorias; marcar claramente que es un escenario, no una predicción.
 - Algunas preguntas tienen una separación mínima de 12 años y otras de 16. Las demás pueden volver en legislaturas posteriores; registrar cuándo se respondieron.
 - El perfil del gobierno usa dos ejes y cuatro polos: comunitario ↔ liberal y conservador ↔ progresista. Promediar las políticas realmente adoptadas durante cada legislatura, incluidas las reformas; no inferir el pasado desconocido de partidas antiguas.
@@ -95,13 +95,67 @@
 
 **Comprobaciones:** reparto y negociación con la misma cámara tras guardar, recortes en temas distintos, sectores que suben o bajan por medidas y proyectos, y leyenda con obras en marcha y terminadas. No reconstruir datos sectoriales que no existían al guardar.
 
-## Pendiente — cuentas y ranking
+## Completado — simulación y datos reales
 
-- [ ] Configurar **Supabase** cuando se vaya a desplegar la base de datos. El juego seguirá en GitHub Pages; no publicar credenciales privadas en el repositorio.
-- [ ] Implementar inicio y cierre de sesión **con Google**, sin otros proveedores.
-- [ ] Mantener **jugar como invitado** sin cuenta y excluir esas partidas del ranking. Las partidas locales o importadas no se convierten en competitivas.
+### Datos, sociedad y elecciones
+
+- [x] **Datos de Ateneo del Dato.** Mostrar las referencias de renta y voto y los sondeos sobre vivienda, justicia e inteligencia artificial, con fechas y enlaces. Distinguir resultados de encuestas, estimaciones e hipótesis.
+- [x] **Baby boom y pensiones.** Simular la evolución de pensionistas y afiliados con la referencia española, su efecto en cotizaciones y el margen que deja el gasto en pensiones. Añadir una decisión sobre el relevo generacional.
+- [x] **Voto por edad y género.** Ponderar las diferencias de voto del 29N de 2026 según el cambio proyectado de la población adulta por edad y sexo. Son brechas en puntos porcentuales, no un reparto total ni una estimación de participación. Los valores son lecturas aproximadas de la gráfica de Ateneo del Dato.
+
+  | Partido | Mujeres menos hombres | Mayores de 65 menos jóvenes de 18 a 24 |
+  | --- | ---: | ---: |
+  | PP | +3 pp | +19 pp |
+  | PSOE | +8 pp | +16 pp |
+  | Vox | −6 pp | −15 pp |
+  | Frente Amplio | ≈0 pp (ligeramente más hombres) | −6 pp |
+
+  Fuente: Ateneo del Dato, «Brecha de género y edad de los partidos». La serie usa encuestas postelectorales del CIS (2015–2019) y estimaciones ajustadas a resultados (2023 y 29N de 2026).
+
+### Economía y presupuestos
+
+- [x] **Sectores económicos.** Calibrar el estado inicial de tecnología, defensa, agricultura, industria, turismo, energía, construcción y transporte con indicadores recientes de España, sus fuentes y fechas. Las partidas anteriores conservan su escala.
+- [x] **Renta disponible ajustada por inflación.** Mostrar la renta nominal y la renta a precios de referencia; la seguridad económica responde al poder adquisitivo.
+- [x] **IRPF por nivel de ingresos.** Calibrar la cuota del IRPF con la referencia española de 2024. Los grupos corresponden a declaraciones ordenadas por ingresos: no son porcentajes de toda la población, clases sociales ni tipos impositivos.
+
+  | Grupo de declarantes, por ingresos | Parte de la cuota total de IRPF |
+  | --- | ---: |
+  | 50 % con menos ingresos | 5 % |
+  | 40 % intermedio | 40 % |
+  | 9 % siguiente | 34 % |
+  | 1 % con más ingresos | 21 % |
+
+  Fuente: Ateneo del Dato, «¿Quién paga el impuesto sobre la renta?». Estimación del ejercicio 2024 a partir de 24,6 millones de declaraciones y los tramos de ingresos de la Agencia Tributaria.
+
+- [x] **Empleo y recaudación.** El aumento del empleo mejora los ingresos por IRPF y cotizaciones sin contar esos ingresos dos veces. Las subidas de cotizaciones decididas por el jugador entran en vigor por fases y reducen la renta neta.
+- [x] **Coste de la deuda en el presupuesto.** Los intereses ocupan una partida propia y reducen el margen disponible para el resto del gasto.
+- [x] **Opciones para reducir una deuda elevada.** Por encima del 120 % del PIB pueden aparecer hasta dos ocasiones extra de reducir la deuda por legislatura, sin desplazar los Presupuestos.
+
+### Decisiones y acontecimientos
+
+- [x] **Propuestas de los partidos.** Mostrar uno o varios puntos de color cuando se documente una coincidencia entre una respuesta y las propuestas de los seis partidos reales con más escaños en esa cámara. La opción seleccionada muestra las fuentes; los puntos no son votos.
+- [x] **Más preguntas y respuestas.** Añadir 22 preguntas con cuatro alternativas cada una. Los Presupuestos se repiten cada legislatura; el resto rota y respeta los plazos especiales de 12 y 16 años.
+- [x] **Efectos a medio y largo plazo.** Repartir el impacto de las decisiones y reformas entre la firma y los trimestres posteriores. Los efectos pendientes sobreviven a las elecciones.
+- [x] **Manifestaciones.** Introducir protestas probabilísticas, con un máximo de dos legislaturas entre ellas. La protesta señala el problema más grave del trimestre.
+- [x] **Defensa y negociación exterior.** El gasto disponible y la actividad de defensa cambian la posición relativa de España, el riesgo de escalada y las condiciones de negociación dentro del simulador.
+- [x] **Red eléctrica.** Añadir decisiones sobre el riesgo de apagones, las conexiones de fábricas, las obras y los apoyos al consumo flexible. Las obras terminadas reducen el riesgo simulado de interrupciones.
+
+## Pendiente — dificultad y equilibrio
+
+- [ ] **Niveles de dificultad.** Elegir Fácil, Normal o Difícil al iniciar la partida y conservar el nivel al guardar, importar y cambiar de legislatura. Las partidas anteriores conservan las reglas de Fácil.
+- [ ] **Continuidad en el poder.** En Normal y Difícil aumentar la exigencia electoral con el desgaste de los mandatos y la situación del país, y reducir progresivamente el margen para negociar la investidura. Mantener la posibilidad de gobernar en minoría.
+- [ ] **Comparación con semillas emparejadas.** Repetir inversión y servicios, ajuste fiscal y estrategia mixta con las mismas 32 semillas de la comparativa anterior. Comparar supervivencia electoral y resultados económicos con idéntico criterio de negociación.
+
+## Pendiente — prioridad posterior: cuentas y ranking
+
+- [x] Inicio y cierre de sesión **con Google**, sin otros proveedores. El modo invitado sigue disponible y los guardados siguen siendo locales.
+- [ ] Activar **Supabase Auth** para el sitio en GitHub Pages:
+  1. Crear un cliente web en [Google Auth Platform](https://console.cloud.google.com/auth/clients). Autorizar el origen de Pages y la URI de callback de Google que muestra Supabase (`https://<referencia>.supabase.co/auth/v1/callback`). Copiar el ID y el secreto de Google al proveedor Google en Supabase, nunca al repositorio.
+  2. En **Authentication → URL Configuration** de Supabase, usar la dirección exacta del juego con barra final como **Site URL** y autorizar ese retorno. Para pruebas, autorizar también `http://127.0.0.1:4173/` si se usa esa dirección local.
+  3. En `src/account-config.js`, cambiar el `null` por `{ url: 'https://<referencia>.supabase.co', publishableKey: 'sb_publishable_…' }` con los datos públicos del proyecto. No usar `sb_secret_`, `service_role` ni credenciales de Google. Reiniciar `npm start` o volver a desplegar Pages tras el cambio.
+- [ ] Excluir del ranking las partidas locales o importadas, incluidas las jugadas como invitado.
 - [ ] Mostrar un **ranking global**, con el mejor resultado de cada jugador, ordenado por trimestres consecutivos en el poder, no por tiempo real. Validar las partidas competitivas en el servidor antes de registrar resultados.
 
 ## Estado de verificación
 
-Comprobado: `npm run check` y 39 pruebas automáticas aprobadas. Verificación visual en escritorio y móvil; investidura por mayoría simple, continuidad del legado, obras terminadas en el mapa e importación confirmada de una partida válida tras detectar un guardado corrupto.
+Comprobado: `npm run check` y 69 pruebas automáticas aprobadas, incluidas las legislaturas consecutivas, el umbral del 120 %, las manifestaciones y los efectos diferidos. Se comprobó la migración de partidas antiguas, incluida la v3. En escritorio y móvil se verificaron las fuentes de las propuestas, el reparto del presupuesto, los paneles de sociedad y sectores y la continuidad de una obra eléctrica al recargar.
