@@ -11,6 +11,7 @@ import { HOUSEHOLDS, SECTORS, SECTOR_BASELINES, SECTOR_MIN, SECTOR_MAX, BASE_UNE
 import { policyTiming } from './policy-timing.js';
 
 export const TERMS = 16;
+export const LEGISLATIVE_MAJORITY = 176;
 export const MIN_EARLY_ELECTION_TURN = 4;
 export const EARLY_ELECTION_BACKLASH = Object.freeze({ approval: -4, trust: -6, cohesion: -5 });
 export const VICTORY_QUARTERS = 30 * 4;
@@ -346,10 +347,10 @@ export function getDecision(state) {
   }
 
   const { ownSeats, stats: { seats } } = state;
-  const ownMajority = ownSeats >= 176;
-  const canPass = seats >= 176;
+  const ownMajority = ownSeats >= LEGISLATIVE_MAJORITY;
+  const canPass = seats >= LEGISLATIVE_MAJORITY;
   const context = canPass ? 'Puedes aprobar las cuentas sin buscar más votos. Pactar una propuesta más amplia o contener el gasto sigue siendo una elección política.'
-    : 'La partida exige 176 apoyos para aprobar unas cuentas nuevas. Puedes buscar más apoyos o mantener las cuentas vigentes.';
+    : `La partida exige ${LEGISLATIVE_MAJORITY} apoyos para aprobar unas cuentas nuevas. Puedes buscar más apoyos o mantener las cuentas vigentes.`;
   const brief = canPass
     ? ownMajority
       ? `Tu partido tiene mayoría absoluta con ${ownSeats} escaños propios y cuentas con ${seats} apoyos efectivos para los Presupuestos.`
@@ -358,6 +359,7 @@ export function getDecision(state) {
   return {
     ...decision, brief, context,
     title: canPass ? '¿Qué Presupuestos quieres aprobar?' : decision.title,
+    proposedOptions: decision.options,
     options: canPass ? decision.options : decision.options.filter(option => !option.requiresMajority),
   };
 }
@@ -493,7 +495,7 @@ export function passReform(state, reformId) {
   if (!reform) throw new Error('Reforma desconocida.');
   if (state.reforms.includes(reformId)) throw new Error('Esta reforma ya está aprobada.');
   if (state.reformUsed) throw new Error('Solo puedes aprobar una reforma por trimestre.');
-  if (state.stats.seats < 176) throw new Error('Necesitas una mayoría de 176 escaños.');
+  if (state.stats.seats < LEGISLATIVE_MAJORITY) throw new Error(`Necesitas una mayoría de ${LEGISLATIVE_MAJORITY} escaños.`);
   const stats = { ...state.stats };
   const { immediate, scheduled } = policyTiming(reform);
   apply(stats, immediate.effects);
