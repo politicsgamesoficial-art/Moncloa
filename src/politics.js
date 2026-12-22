@@ -1,4 +1,6 @@
-import { HOUSEHOLDS, SECTOR_BASE } from './economy.js';
+import { HOUSEHOLDS, SECTOR_BASELINES, electorateChange } from './economy.js';
+import { VOTE_REFERENCE } from './spain-data.js';
+import { PROPOSAL_SUPPORT } from './party-proposals.js';
 
 export const PLAYER_COLOR = '#ae7955';
 
@@ -48,6 +50,16 @@ export function allocateParliament(ownSeats, weights) {
     { id: 'player', name: 'Tu partido', seats: ownSeats, color: PLAYER_COLOR }];
 }
 
+export function proposalSupportFor(chamber, optionId) {
+  const evidence = PROPOSAL_SUPPORT[optionId];
+  if (!evidence) return [];
+  return chamber.filter(party => party.id !== 'player' && party.seats > 0)
+    .sort((a, b) => b.seats - a.seats).slice(0, 6).flatMap(party => {
+      const match = evidence.find(source => source.partyId === party.id);
+      return match ? [{ id: party.id, name: party.name, color: party.color, url: match.url, title: match.title }] : [];
+    });
+}
+
 export const ELECTION_ISSUES = Object.freeze({
   households: 'Situación de los hogares',
   employment: 'Desempleo',
@@ -82,12 +94,13 @@ const OPPOSITION_PROFILES = {
   upn: { debt: .5, climate: -.2, agriculture: .8, industry: .3 },
 };
 
-export function simulateOpposition(stats, groups, sectors) {
+export function publicPressures(stats, groups, sectors, prices = 1, baselines = SECTOR_BASELINES) {
   const households = Object.entries(HOUSEHOLDS)
-    .reduce((sum, [id, { weight }]) => {
+    .reduce((sum, [id, { weight, income }]) => {
       const group = groups[id];
-      return sum + weight * ((100 - group.approval) * 0.4 +
-        (100 - group.security) * 0.4 + (100 - group.income / 500) * 0.2);
+      const incomePressure = Math.max(0, 100 - 50 * group.income / prices / income);
+      return sum + weight * ((100 - group.approval) * .4 +
+        (100 - group.security) * .4 + incomePressure * .2);
     }, 0);
   const pressures = {
     households,
@@ -97,18 +110,66 @@ export function simulateOpposition(stats, groups, sectors) {
     cohesion: 100 - stats.cohesion,
     climate: 100 - stats.climate,
   };
+  for (const [id, activity] of Object.entries(sectors)) pressures[id] = Math.min(100, Math.max(0, baselines[id] - activity) * 2);
+  return pressures;
+}
+
+export function simulateOpposition(stats, groups, sectors, { elapsed = 0, prices = 1, baselines = SECTOR_BASELINES } = {}) {
+  const pressures = publicPressures(stats, groups, sectors, prices, baselines);
   const baseline = { households: 53, employment: 28, debt: 42, services: 42, cohesion: 45, climate: 50 };
-  for (const [id, activity] of Object.entries(sectors)) pressures[id] = Math.max(0, SECTOR_BASE - activity) * 2;
+  const composition = electorateChange(elapsed);
   const weights = Object.fromEntries(PARTIES.map(party => {
     const response = Object.entries(OPPOSITION_PROFILES[party.id]).reduce(
       (sum, [issue, affinity]) => sum + affinity * (pressures[issue] - (baseline[issue] ?? 0)) / 100, 0);
+    // El reparto de referencia ya incluye la composición de partida. Solo
+    // se ponderan los cambios proyectados, sin deducir tasas de participación.
+    const gaps = VOTE_REFERENCE.groups[party.id];
+    const demographicAdjustment = gaps ? (gaps.age * composition.age + gaps.gender * composition.gender) * 3.5 : 0;
     return [party.id, Math.max(1, Math.min(100000,
-      Math.round(party.seats * 100 * Math.max(0.25, 1 + response))))];
+      Math.round((party.seats * Math.max(.25, 1 + response) + demographicAdjustment) * 100)))];
   }));
   const issues = Object.keys(ELECTION_ISSUES)
     .sort((a, b) => pressures[b] - pressures[a])
     .slice(0, 3);
   return { weights, issues };
+}
+
+// Prioridades ficticias para negociar en el juego, no compromisos reales.
+const pactPriorities = {
+  pp: 'infrastructure', psoe: 'social', vox: 'defense', erc: 'education', frente: 'housing',
+  bildu: 'social', junts: 'infrastructure', aa: 'health', compromis: 'climate', bng: 'infrastructure',
+  pnv: 'infrastructure', cc: 'infrastructure', upn: 'administration',
+};
+
+export function investitureOffer(party, vote) {
+  if (!party.seats || (vote !== 'yes' && vote !== 'abstain')) return null;
+  const cost = vote === 'yes' ? 2 + Math.ceil(party.seats / 20) : 1 + Math.ceil(party.seats / 35);
+  return { cost, sector: pactPriorities[party.id] };
+}
+
+export function investiturePlan(chamber, votes, trust, budget) {
+  const capacity = 2 + Math.floor(trust / 20) + Math.floor(chamber.find(party => party.id === 'player').seats / 70);
+  const priorities = {};
+  let cost = 0;
+  for (const party of chamber) {
+    const offer = investitureOffer(party, votes[party.id]);
+    if (!offer) continue;
+    cost += offer.cost;
+    priorities[offer.sector] = (priorities[offer.sector] ?? 0) + offer.cost;
+  }
+  const budgetRoom = Object.entries(budget).reduce((sum, [id, share]) =>
+    sum + (Object.hasOwn(priorities, id) ? 0 : share), 0);
+  return { capacity, cost, budgetRoom, priorities };
+}
+
+export const investitureFits = (cost, capacity, budgetRoom) => cost <= capacity && cost <= budgetRoom + 1e-9;
+
+export function fundInvestitureBudget(budget, { cost, budgetRoom, priorities }) {
+  // Se aumenta cada partida pactada por separado. Solo las no pactadas
+  // ceden una parte proporcional del margen necesario para cumplirlas.
+  const remaining = Math.max(0, 1 - cost / budgetRoom);
+  return Object.fromEntries(Object.entries(budget).map(([id, share]) =>
+    [id, Object.hasOwn(priorities, id) ? share + priorities[id] : share * remaining]));
 }
 
 export function tallyInvestiture(chamber, votes) {

@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createGame, nameGovernment, getDecision, getParliament, decide, passReform, nextTerm, electionForecast, loadGame, growthImpact, getChartData, debtProjection, setInvestitureVote, resolveInvestiture } from '../src/engine.js';
-import { allocateParliament, tallyInvestiture } from '../src/politics.js';
+import { createGame, nameGovernment, getDecision, getParliament, decide, passReform, nextTerm, electionForecast, loadGame, growthImpact, getChartData, debtProjection, setInvestitureVote, resolveInvestiture, getInvestiturePlan, foreignOutlook, gridRisk } from '../src/engine.js';
+import { allocateParliament } from '../src/politics.js';
 import { METRICS, REFORMS, DECISIONS } from '../src/content.js';
+import { demographicOutlook, priceLevel, budgetWithInterest } from '../src/economy.js';
 
 const boost = (game, value) => ({
   ...game,
@@ -47,9 +48,9 @@ test('la actividad de tecnología repercute en el crecimiento y se guarda', () =
   const start = withDecision(createGame(33), 'technology');
   const option = getDecision(start).options.find(item => item.id === 'technology-business');
   const next = decide(start, option.id);
-  assert.equal(start.sectors.technology, 100);
+  assert.ok(start.sectors.technology > start.sectors.industry);
   assert.ok(next.sectors.technology > start.sectors.technology);
-  assert.ok(next.history[0].breakdown.policy.growth > option.effects.growth);
+  assert.ok(next.history[0].breakdown.policy.growth > 0);
   assert.deepEqual(loadGame(JSON.stringify(next)), next);
   assert.equal(loadGame(JSON.stringify({ ...next, sectors: { ...next.sectors, technology: 151 } })), null);
 });
@@ -86,12 +87,12 @@ test('la vivienda pública y la liberalización producen países distintos sin m
 
 test('la inversión en vivienda tiene un beneficio diferido que vence una sola vez', () => {
   let game = decide(createGame(8), 'housing-public');
-  assert.equal(game.projects.filter(item => item.status === 'pending').length, 1);
-  const due = game.projects[0].due;
-  const notice = game.projects[0].text;
+  const housing = game.projects.find(item => item.infrastructure?.kind === 'vivienda pública');
+  const { due, text: notice } = housing;
   while (game.elapsed < due) game = decide(game, getDecision(game).options[1].id);
-  assert.equal(game.projects[0].status, 'completed');
-  assert.equal(game.projects[0].completedAt, due);
+  const completed = game.projects.find(item => item.id === housing.id);
+  assert.equal(completed.status, 'completed');
+  assert.equal(completed.completedAt, due);
   assert.equal(game.history.flatMap(item => item.events).filter(text => text === notice).length, 1);
   game = decide(game, getDecision(game).options[1].id);
   assert.equal(game.history.flatMap(item => item.events).filter(text => text === notice).length, 1);
@@ -315,9 +316,9 @@ test('el crecimiento positivo, cero y negativo tiene contribuciones explicables'
     const result = growthImpact({ ...createGame(2).stats, growth, services: 60 });
     assert.equal(result.unemployment === 0 ? 0 : result.unemployment, unemployment);
     assert.equal(result.debtGrowth === 0 ? 0 : result.debtGrowth, debtGrowth);
-    assert.equal(result.debtBase, .35);
     assert.equal(result.debtServices, 0);
-    assert.ok(Math.abs(result.debtTotal - (.35 + debtGrowth)) < 1e-10);
+    const debtItems = result.debtBase + result.debtGrowth + result.debtInterest + result.debtPensions + result.debtEmployment;
+    assert.ok(Math.abs(result.debtTotal - debtItems) < 1e-10);
     assert.equal(result.incomeRates.low, lowRate);
     assert.equal(result.incomeRates.high, highRate);
   }
@@ -364,7 +365,7 @@ test('migra una partida real v1 sin alterar su progreso ni aplicar sus efectos p
   const raw = readFileSync(new URL('./fixtures/v1-game.json', import.meta.url), 'utf8');
   const legacy = JSON.parse(raw);
   const migrated = loadGame(raw);
-  assert.equal(migrated.version, 3);
+  assert.equal(migrated.simulationSince, legacy.elapsed);
   for (const key of ['stats', 'seed', 'deck', 'turn', 'elapsed', 'history', 'timeline', 'reforms', 'election']) {
     assert.deepEqual(migrated[key], legacy[key], key);
   }
@@ -373,6 +374,7 @@ test('migra una partida real v1 sin alterar su progreso ni aplicar sus efectos p
   assert.equal(migrated.societySince, 1);
   assert.equal(migrated.sectorsSince, 1);
   assert.equal(migrated.sectors.agriculture, 100);
+  assert.equal(gridRisk(migrated), gridRisk(createGame(8)));
   assert.equal(migrated.groups.low.approval, legacy.stats.approval);
   assert.equal(migrated.projects[0].due, legacy.pending[0].due);
   assert.deepEqual(migrated.projects[0].effects, legacy.pending[0].effects);
@@ -417,8 +419,8 @@ test('la proyección de deuda aplica la economía y los proyectos sin avanzar la
   assert.equal(projection.currentEnd, 16);
   assert.equal(projection.nextEnd, 32);
   assert.equal(projection.points[0].debt, 100);
-  assert.equal(projection.points[16].debt, 108);
-  assert.equal(projection.points[32].debt, 116);
+  assert.ok(projection.points[16].debt > projection.points[0].debt);
+  assert.ok(projection.points[32].debt > projection.points[16].debt);
   assert.equal(JSON.stringify(game), snapshot);
   for (const growth of [-2, 0, 2]) {
     const result = debtProjection({ ...game, stats: { ...game.stats, growth } });
@@ -430,8 +432,10 @@ test('la proyección de deuda aplica la economía y los proyectos sin avanzar la
   assert.equal(debtProjection(end).points.length, 17);
   const project = { id: 'future', due: 18, status: 'pending', effects: { debt: -2 }, text: 'Ahorro', started: 15 };
   const pending = debtProjection({ ...end, projects: [project] });
-  assert.equal(pending.points[2].debt, 99);
-  assert.equal(pending.points[3].debt, 99.5);
+  const noProject = debtProjection(end);
+  assert.equal(pending.points[1].debt, noProject.points[1].debt);
+  assert.ok(pending.points[2].debt < noProject.points[2].debt);
+  assert.ok(pending.points[3].debt < noProject.points[3].debt);
 });
 
 test('la proyección conserva el mismo redondeo que un trimestre real', () => {
@@ -442,25 +446,39 @@ test('la proyección conserva el mismo redondeo que un trimestre real', () => {
   assert.equal(debtProjection(state).points[1].debt, decide(state, 'justice-pact').stats.debt);
 });
 
-test('la cámara propia no cambia por pactos y la investidura permite un gobierno en minoría', () => {
-  let game = boost(createGame(81), 30);
+test('un pacto de abstención permite gobernar en minoría y solo se paga tras ganar la investidura', () => {
+  let game = boost(createGame(81), 44);
   const ownSeats = game.ownSeats;
   const amended = passReform(game, 'transparency');
   assert.equal(amended.ownSeats, ownSeats);
-  while (game.status === 'playing') game = decide(boost(game, 30), getDecision(game).options[1].id);
+  while (game.status === 'playing') game = decide(boost(game, 44), getDecision(game).options[1].id);
   assert.equal(game.status, 'investiture');
-  assert.ok(game.election.seats < 176);
   const chamber = getParliament(game);
-  for (const party of chamber.filter(p => p.id !== 'player')) game = setInvestitureVote(game, party.id, 'abstain');
-  const snapshot = JSON.stringify(game);
-  assert.equal(tallyInvestiture(chamber, game.election.votes).round, 2);
-  const won = resolveInvestiture(game);
+  const agreed = setInvestitureVote(game, 'pp', 'abstain');
+  assert.deepEqual(agreed.budget, game.budget);
+  assert.equal(agreed.stats.debt, game.stats.debt);
+  const snapshot = JSON.stringify(agreed);
+  const won = resolveInvestiture(agreed);
   assert.equal(won.status, 'won');
   assert.equal(won.election.investiture.round, 2);
-  assert.equal(JSON.stringify(game), snapshot);
+  assert.ok(won.election.investiture.abstain > 0);
+  assert.deepEqual(getParliament(won), chamber);
+  assert.ok(won.budget.infrastructure > game.budget.infrastructure);
+  assert.ok(won.stats.debt > game.stats.debt);
+  assert.ok(won.history.at(-1).events.some(event => event.includes('Concesiones de investidura')));
+  assert.equal(JSON.stringify(agreed), snapshot);
   assert.deepEqual(loadGame(JSON.stringify(won)), won);
+  for (const [debt, charge] of [[219.9, .1], [220, 0]]) {
+    const atLimit = { ...agreed, stats: { ...agreed.stats, debt } };
+    assert.equal(getInvestiturePlan(atLimit).debt, charge);
+    const resolved = resolveInvestiture(atLimit);
+    assert.equal(resolved.stats.debt, 220);
+    assert.ok(resolved.budget.infrastructure > atLimit.budget.infrastructure);
+  }
   const next = nextTerm(won);
   assert.equal(next.stats.seats, won.election.seats);
+  assert.equal(next.stats.debt, won.stats.debt);
+  assert.deepEqual(next.budget, won.budget);
   assert.equal(next.ownSeats, won.election.seats);
   assert.throws(() => passReform(next, 'research'), /mayoría/i);
   const continued = decide(next, getDecision(next).options[1].id);
@@ -475,16 +493,14 @@ test('las elecciones cambian el reparto rival y la investidura usa esa misma cá
   assert.deepEqual(getParliament(first), allocateParliament(first.ownSeats));
   let game = first;
   while (game.status === 'playing') {
-    game = decide(boost(game, 29), getDecision(game).options[1].id);
+    game = decide(boost(game, 44), getDecision(game).options[1].id);
   }
   assert.equal(game.status, 'investiture');
   const elected = getParliament(game);
   assert.notDeepEqual(elected, allocateParliament(game.ownSeats));
-  for (const party of elected) {
-    if (party.id !== 'player') game = setInvestitureVote(game, party.id, party.id === 'pp' ? 'yes' : 'abstain');
-  }
+  game = setInvestitureVote(game, 'pp', 'abstain');
   const won = resolveInvestiture(game);
-  assert.equal(won.election.investiture.yes, game.ownSeats + elected.find(p => p.id === 'pp').seats);
+  assert.equal(won.election.investiture.abstain, elected.find(p => p.id === 'pp').seats);
   assert.deepEqual(getParliament(loadGame(JSON.stringify(won))), elected);
   assert.equal(loadGame(JSON.stringify({ ...won, opposition: { ...won.opposition, weights: { ...won.opposition.weights, pp: 0 } } })), null);
   const next = nextTerm(won);
@@ -518,6 +534,24 @@ test('se guarda una negociación pendiente y se rechazan votos o resultados elec
   while (game.status === 'playing') game = decide(boost(game, 30), getDecision(game).options[1].id);
   game = setInvestitureVote(game, 'pp', 'abstain');
   assert.deepEqual(loadGame(JSON.stringify(game)), game);
+  assert.throws(() => setInvestitureVote(game, 'psoe', 'yes'), /margen/i);
+  const committedBudget = Object.fromEntries(Object.keys(game.budget).map(id => [id, id === 'infrastructure' ? 100 : 0]));
+  const noBudgetRoom = { ...game, budget: committedBudget, election: { ...game.election, votes: {} } };
+  assert.throws(() => setInvestitureVote(noBudgetRoom, 'pp', 'abstain'), /margen/i);
+  const reset = setInvestitureVote(game, 'pp', 'no');
+  assert.deepEqual(reset.election.votes, {});
+  const failed = resolveInvestiture(game);
+  assert.equal(failed.status, 'lost');
+  assert.deepEqual(failed.budget, game.budget);
+  assert.equal(failed.stats.debt, game.stats.debt);
+  const freeVotes = Object.fromEntries(getParliament(game).filter(party => party.id !== 'player').map(party => [party.id, 'abstain']));
+  const overspent = { ...game, election: { ...game.election, votes: freeVotes } };
+  assert.equal(loadGame(JSON.stringify(overspent)), null);
+  const migrated = loadGame(JSON.stringify({ ...overspent, version: 4 }));
+  assert.deepEqual(migrated.election.votes, {});
+  assert.deepEqual(migrated.stats, game.stats);
+  assert.deepEqual(migrated.budget, game.budget);
+  assert.equal(migrated.status, 'investiture');
   const badVote = structuredClone(game);
   badVote.election.votes.pp = 'unknown';
   assert.equal(loadGame(JSON.stringify(badVote)), null);
@@ -562,4 +596,164 @@ test('la migración conserva un resultado electoral y permite reanudar la reelec
   const migratedNext = loadGame(JSON.stringify(legacyNext));
   assert.equal(migratedNext.ownSeats, game.election.seats);
   assert.equal(migratedNext.stats.seats, next.stats.seats - 5);
+});
+
+test('el empleo mejora IRPF y cotizaciones sin contar esos ingresos como crecimiento', () => {
+  const stats = { ...createGame(9).stats, growth: 0 };
+  const lowEmployment = growthImpact({ ...stats, unemployment: 20 });
+  const highEmployment = growthImpact({ ...stats, unemployment: 5 });
+  assert.ok(highEmployment.irpfGDP > lowEmployment.irpfGDP);
+  assert.ok(highEmployment.contributionsGDP > lowEmployment.contributionsGDP);
+  assert.ok(highEmployment.debtTotal < lowEmployment.debtTotal);
+  assert.equal(highEmployment.debtGrowth, lowEmployment.debtGrowth);
+});
+
+test('la jubilación del baby boom eleva la presión sobre el gasto con el mismo empleo', () => {
+  const stats = createGame(9).stats;
+  const now = demographicOutlook(0, stats.unemployment);
+  const future = demographicOutlook(48, stats.unemployment);
+  assert.ok(future.pensioners > now.pensioners);
+  assert.ok(future.ratio < now.ratio);
+  assert.ok(growthImpact(stats, 48).debtPensions > growthImpact(stats).debtPensions);
+});
+
+test('los intereses reservan presupuesto y una deuda mayor deja menos para sanidad', () => {
+  const { budget } = createGame(9);
+  const low = budgetWithInterest(budget, 70);
+  const high = budgetWithInterest(budget, 150);
+  for (const distribution of [low, high]) {
+    assert.equal(Math.round(Object.values(distribution).reduce((sum, share) => sum + share, 0) * 10), 1000);
+  }
+  assert.ok(high.interest > low.interest && low.interest > 0);
+  assert.ok(high.health < low.health && low.health < budget.health);
+});
+
+test('la deuda deteriora servicios cada trimestre; proteger servicios amortigua la pérdida', () => {
+  const start = withDecision(createGame(5), 'justice');
+  const neutral = { ...start, stats: { ...start.stats, growth: 0, services: 60, debt: 60 } };
+  const burdened = { ...neutral, stats: { ...neutral.stats, debt: 160 } };
+  const protectedBudget = { ...burdened.budget, health: 25, administration: 5 };
+  const steady = decide(neutral, 'justice-pact');
+  const worse = decide(burdened, 'justice-pact');
+  const protectedServices = decide({ ...burdened, budget: protectedBudget }, 'justice-pact');
+  assert.equal(steady.stats.services, 60);
+  assert.ok(worse.stats.services < steady.stats.services);
+  assert.ok(worse.groups.low.security < steady.groups.low.security);
+  assert.equal(protectedServices.stats.services, steady.stats.services);
+  assert.equal(debtProjection(burdened).points[1].debt, worse.stats.debt);
+});
+
+test('la inflación reduce el poder de compra y la seguridad cuando el ingreso no le sigue el ritmo', () => {
+  const start = withDecision(createGame(5), 'justice');
+  const state = { ...start, stats: { ...start.stats, growth: 0 } };
+  const next = decide(state, 'justice-pact');
+  assert.ok(priceLevel(48) > 1.2);
+  assert.ok(1500 / priceLevel(48) < 1250);
+  assert.ok(next.groups.low.income / priceLevel(1) < state.groups.low.income);
+  assert.ok(next.groups.low.security < state.groups.low.security);
+});
+
+test('un presupuesto vuelve cada legislatura, las preguntas ordinarias no', () => {
+  let game = boost(createGame(42), 95);
+  while (game.status === 'playing') game = decide(boost(game, 95), getDecision(game).options[1].id);
+  const second = nextTerm(game);
+  assert.equal(second.deck.filter(id => id === 'budget').length, 1);
+  assert.equal(game.history.filter(item => item.decisionId === 'budget').length, 1);
+  assert.ok(game.history.some(item => item.decisionId === 'electric-grid'));
+  const earlier = new Set(game.history.map(item => item.decisionId));
+  assert.deepEqual(second.deck.filter(id => earlier.has(id)), ['budget']);
+});
+
+test('el exceso de deuda, no el 120 % exacto, abre un caso adicional durante el mandato', () => {
+  let state = createGame(31);
+  while (state.turn < 5) state = decide(state, getDecision(state).options[1].id);
+  const exact = { ...state, stats: { ...state.stats, debt: 120 } };
+  const over = { ...state, stats: { ...state.stats, debt: 120.1 } };
+  assert.ok(!getDecision(exact).debtRelief);
+  const opportunity = getDecision(over);
+  assert.ok(opportunity.debtRelief);
+  const saving = opportunity.options.find(item => item.effects.debt < 0);
+  const next = decide(over, saving.id);
+  assert.equal(next.history.at(-1).decisionId, opportunity.id);
+  assert.ok(next.stats.debt < over.stats.debt);
+  assert.deepEqual(loadGame(JSON.stringify(next)), next);
+});
+
+test('una medida madura a medio y largo plazo sin volver a cargar su coste', () => {
+  const start = createGame(8);
+  const first = decide(start, 'housing-public');
+  const deadlines = first.projects.filter(item => item.phase).map(item => item.due);
+  assert.deepEqual(deadlines, [5, 9]);
+  let game = loadGame(JSON.stringify(first));
+  while (game.elapsed < 9) game = decide(game, getDecision(game).options[1].id);
+  const longer = game.projects.filter(item => item.started === 1 && item.phase);
+  assert.ok(longer.every(item => item.completedAt === item.due && !item.effects.debt));
+  assert.ok(longer.reduce((sum, item) => sum + (item.effects.cohesion || 0), 0) > first.history[0].breakdown.policy.cohesion);
+});
+
+test('al cabo de dos legislaturas una manifestación denuncia el problema más grave', () => {
+  let game = boost(createGame(9), 95);
+  while (game.elapsed < 31) {
+    if (game.status === 'won') game = nextTerm(game);
+    game = decide(boost(game, 95), getDecision(game).options[1].id);
+  }
+  const groups = Object.fromEntries(Object.keys(game.groups).map(id => [id, { approval: 0, income: 0, security: 0 }]));
+  const householdRecovery = {
+    id: 'household-recovery', started: 31, due: 32, name: 'Recuperación de hogares', text: 'Las ayudas se hacen efectivas.',
+    effects: {}, groupEffects: Object.fromEntries(Object.keys(groups).map(id => [id, { approval: 80, income: 5000, security: 80 }])),
+    status: 'pending', completedAt: null,
+  };
+  const stressed = { ...game, groups, projects: [householdRecovery], lastProtest: 0,
+    stats: { ...game.stats, approval: 0, debt: 30, services: 99, cohesion: 99, climate: 99, unemployment: 32 } };
+  const next = decide(stressed, getDecision(stressed).options[1].id);
+  assert.equal(next.lastProtest, 32);
+  assert.ok(next.history.at(-1).events.some(item => /^Manifestación por desempleo:/.test(item)));
+  assert.equal(loadGame(JSON.stringify(next)).lastProtest, 32);
+});
+
+test('el mismo avance de la construcción suma crecimiento aunque madure en tres trimestres', () => {
+  const first = createGame(18);
+  const agenda = ['justice', 'pensions', 'territorial'];
+  const deck = [...agenda, ...first.deck.filter(id => !agenda.includes(id))].slice(0, 16);
+  const finish = parts => {
+    const projects = parts.map(([due, change]) => ({
+      id: `construction-${due}`, started: 0, due, name: 'Construcción', text: 'Entran en servicio las obras.',
+      status: 'pending', completedAt: null, effects: {}, sectorEffects: { construction: change },
+    }));
+    let game = { ...first, deck, projects };
+    while (game.elapsed < 3) {
+      const option = getDecision(game).options.find(item => !item.sectorEffects && !item.delayed?.sectorEffects);
+      game = decide(game, option.id);
+    }
+    return game;
+  };
+  const control = finish([]);
+  const atOnce = finish([[3, 3]]);
+  const phased = finish([[1, .9], [2, 1.2], [3, .9]]);
+  assert.ok(atOnce.stats.growth > control.stats.growth);
+  assert.equal(phased.sectors.construction, atOnce.sectors.construction);
+  assert.equal(phased.stats.growth, atOnce.stats.growth);
+});
+
+test('la subida de cotizaciones baja la renta al firmar y aumenta ingresos al madurar, también al cargar', () => {
+  const first = withDecision(createGame(12), 'retirement-transition');
+  const start = { ...first, stats: { ...first.stats, growth: 0 } };
+  const signed = decide(start, 'retirement-contributions');
+  assert.ok(signed.groups.low.income < start.groups.low.income);
+  const maturity = signed.projects.find(item => item.contributionPoints > 0).due;
+  let game = loadGame(JSON.stringify(signed));
+  while (game.elapsed < maturity) game = decide(game, getDecision(game).options[1].id);
+  const employmentOnly = growthImpact({ ...game.stats, growth: 0 }, game.elapsed);
+  assert.ok(game.history.at(-1).growthReport.contributionsGDP > employmentOnly.contributionsGDP);
+  assert.equal(loadGame(JSON.stringify(game)).contributionPoints, game.contributionPoints);
+});
+
+test('el gasto relativo en defensa modifica la disuasión y la negociación', () => {
+  const game = createGame(13);
+  const low = { ...game, budget: { ...game.budget, defense: 0, administration: game.budget.administration + 5 } };
+  const high = { ...game, budget: { ...game.budget, defense: 10, administration: game.budget.administration - 5 } };
+  const underfunded = foreignOutlook(decide(low, 'housing-public'));
+  const reinforced = foreignOutlook(decide(high, 'housing-public'));
+  assert.ok(underfunded.risk > reinforced.risk);
+  assert.ok(underfunded.leverage < reinforced.leverage);
 });

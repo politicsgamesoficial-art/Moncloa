@@ -1,13 +1,14 @@
 import { BUDGET_SECTORS, governmentProfile } from './politics.js';
-import { debtProjection, getChartData } from './engine.js';
+import { debtProjection, getChartData, legislatureStart } from './engine.js';
 import { METRICS } from './content.js';
+import { budgetWithInterest } from './economy.js';
 
 const fmt = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 });
 const number = value => fmt.format(value);
 const esc = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 
 export function historicalChart(state, key, scope) {
-  const { points, start, end, label } = getChartData(state, key, scope);
+  const { firstTerm, points, start, end, label } = getChartData(state, key, scope);
   const metric = METRICS[key];
   const name = esc(metric.label);
   const unit = esc(metric.unit);
@@ -30,9 +31,11 @@ export function historicalChart(state, key, scope) {
     grid += `<line class="chart-grid" x1="48" x2="434" y1="${py}" y2="${py}"/><text class="chart-axis" x="42" y="${py}" dy=".35em" text-anchor="end">${number(value)}</text>`;
   }
   let separators = '';
-  for (let turn = start + 16; turn < end; turn += 16) {
+  for (let term = firstTerm + 1; term <= state.term; term++) {
+    const turn = legislatureStart(state, term);
+    if (turn >= end) break;
     const px = x(turn).toFixed(1);
-    separators += `<line class="chart-divider" x1="${px}" x2="${px}" y1="17" y2="113"/><text class="chart-axis" x="${px}" y="14" text-anchor="middle">L${turn / 16 + 1}</text>`;
+    separators += `<line class="chart-divider" x1="${px}" x2="${px}" y1="17" y2="113"/><text class="chart-axis" x="${px}" y="14" text-anchor="middle">L${term}</text>`;
   }
   let line = '', dots = '', rows = '';
   for (const { turn, stats } of points) {
@@ -52,15 +55,21 @@ export function historicalChart(state, key, scope) {
     <details class="historical-data"><summary>Ver datos del gráfico</summary><table><thead><tr><th scope="col">Trimestre</th><th scope="col">${name} (${unit})</th></tr></thead><tbody>${rows}</tbody></table></details>`;
 }
 
+const spendingAreas = Object.entries({
+  ...BUDGET_SECTORS,
+  interest: { label: 'Intereses de la deuda pública', color: '#d79188' },
+});
+
 export function budgetChart(state) {
+  const budget = budgetWithInterest(state.budget, state.stats.debt, state.elapsed);
   let offset = 0;
-  const segments = Object.entries(BUDGET_SECTORS).map(([key, sector]) => {
-    const share = state.budget[key];
+  const segments = spendingAreas.map(([key, sector]) => {
+    const share = budget[key];
     const segment = `<circle cx="70" cy="70" r="52" pathLength="100" fill="none" stroke="${sector.color}" stroke-width="18" stroke-dasharray="${share} ${100 - share}" stroke-dashoffset="${-offset}" transform="rotate(-90 70 70)"><title>${sector.label}: ${number(share)} %</title></circle>`;
     offset += share;
     return segment;
   }).join('');
-  return `<div class="panel-heading"><h2>¿A qué va tu presupuesto?</h2><span class="panel-kicker">REPARTO ACTUAL</span></div><p class="chart-description">Distribución simulada del gasto, no euros ni datos oficiales. Las medidas y reformas cambian estas prioridades.${state.budgetSince ? ` Reparto inicializado al recuperar la partida en el trimestre ${state.budgetSince}; no reconstruye el gasto anterior.` : ''}</p><div class="budget-layout"><svg class="budget-chart" viewBox="0 0 140 140" role="img" aria-label="Reparto del presupuesto por áreas; los porcentajes se detallan en la tabla">${segments}<text class="budget-total" x="70" y="69" text-anchor="middle">100 %</text><text class="chart-axis" x="70" y="85" text-anchor="middle">DEL GASTO</text></svg><table class="budget-table"><caption class="sr-only">Porcentaje del gasto por área</caption><tbody>${Object.entries(BUDGET_SECTORS).map(([key, sector]) => `<tr><th scope="row"><span class="legend-dot" style="background:${sector.color}"></span>${sector.label}</th><td>${number(state.budget[key])} %</td></tr>`).join('')}</tbody></table></div>`;
+  return `<div class="panel-heading"><h2>¿A qué va tu presupuesto?</h2><span class="panel-kicker">REPARTO ACTUAL</span></div><p class="chart-description">Los intereses de la deuda y el gasto adicional en pensiones se cubren primero. El margen restante se reparte según tus prioridades. Son porcentajes simulados del gasto, no euros ni datos oficiales.${state.budgetSince ? ` Reparto inicializado al recuperar la partida en el trimestre ${state.budgetSince}; no reconstruye el gasto anterior.` : ''}</p><div class="budget-layout"><svg class="budget-chart" viewBox="0 0 140 140" role="img" aria-label="Reparto del presupuesto por áreas; los porcentajes se detallan en la tabla">${segments}<text class="budget-total" x="70" y="69" text-anchor="middle">100 %</text><text class="chart-axis" x="70" y="85" text-anchor="middle">DEL GASTO</text></svg><table class="budget-table"><caption class="sr-only">Porcentaje del gasto por área</caption><tbody>${spendingAreas.map(([key, sector]) => `<tr><th scope="row"><span class="legend-dot" style="background:${sector.color}"></span>${sector.label}</th><td>${number(budget[key])} %</td></tr>`).join('')}</tbody></table></div>`;
 }
 
 export function debtChart(state) {
@@ -73,8 +82,8 @@ export function debtChart(state) {
   const path = points.map((point, i) => `${i ? 'L' : 'M'}${x(point.turn).toFixed(1)} ${y(point.debt).toFixed(1)}`).join(' ');
   const milestones = [...new Set([state.elapsed, currentEnd, nextEnd])].map(turn => points[turn - state.elapsed]);
   const grid = [low, (low + high) / 2, high].map(value => `<line x1="40" x2="480" y1="${y(value)}" y2="${y(value)}" class="chart-grid"/><text class="chart-axis" x="35" y="${y(value) + 3}" text-anchor="end">${number(value)}</text>`).join('');
-  const label = turn => turn === state.elapsed ? 'Hoy' : `Cierre L${turn / 16}`;
-  return `<div class="panel-heading"><h2>La deuda que dejas</h2><span class="panel-kicker">ESCENARIO · % DEL PIB</span></div><p class="chart-description">De hoy al cierre de esta legislatura y de la siguiente.</p><svg class="debt-chart" viewBox="0 0 520 156" role="img" aria-label="Proyección de deuda pública del trimestre ${state.elapsed} al ${nextEnd}">${grid}<line class="chart-divider" x1="${x(currentEnd)}" x2="${x(currentEnd)}" y1="20" y2="124"/><path d="${path}" class="projected-line"/>${milestones.map(p => `<circle cx="${x(p.turn)}" cy="${y(p.debt)}" r="3" class="projection-point"/><text class="chart-axis" x="${x(p.turn)}" y="145" text-anchor="${p.turn === state.elapsed ? 'start' : p.turn === nextEnd ? 'end' : 'middle'}">${label(p.turn)}</text>`).join('')}</svg><dl class="projection-values">${milestones.map(p => `<div><dt>${label(p.turn)}</dt><dd>${number(p.debt)} %</dd></div>`).join('')}</dl><details class="projection-assumptions"><summary>Supuestos y datos de la proyección</summary><p>Mismas reglas de deuda, crecimiento y servicios que en la partida, incluidos límites del modelo y penalización por deuda superior al 130 %. Incluye proyectos ya comprometidos y sus efectos futuros. Excluye nuevas decisiones, reformas y acontecimientos aleatorios. No es una predicción ni adelanta el juego.</p><table><thead><tr><th>Trimestre</th><th>Deuda (% PIB)</th></tr></thead><tbody>${points.map(p => `<tr><td>${p.turn}</td><td>${number(p.debt)}</td></tr>`).join('')}</tbody></table></details>`;
+  const label = turn => turn === state.elapsed ? 'Hoy' : `Cierre L${state.term + Number(turn === nextEnd)}`;
+  return `<div class="panel-heading"><h2>La deuda que dejas</h2><span class="panel-kicker">ESCENARIO · % DEL PIB</span></div><p class="chart-description">De hoy al cierre de esta legislatura y de la siguiente.</p><svg class="debt-chart" viewBox="0 0 520 156" role="img" aria-label="Proyección de deuda pública del trimestre ${state.elapsed} al ${nextEnd}">${grid}<line class="chart-divider" x1="${x(currentEnd)}" x2="${x(currentEnd)}" y1="20" y2="124"/><path d="${path}" class="projected-line"/>${milestones.map(p => `<circle cx="${x(p.turn)}" cy="${y(p.debt)}" r="3" class="projection-point"/><text class="chart-axis" x="${x(p.turn)}" y="145" text-anchor="${p.turn === state.elapsed ? 'start' : p.turn === nextEnd ? 'end' : 'middle'}">${label(p.turn)}</text>`).join('')}</svg><dl class="projection-values">${milestones.map(p => `<div><dt>${label(p.turn)}</dt><dd>${number(p.debt)} %</dd></div>`).join('')}</dl><details class="projection-assumptions"><summary>Supuestos y datos de la proyección</summary><p>Aplica las reglas trimestrales de la partida: crecimiento, empleo, ingresos laborales, intereses, pensiones y servicios, con la penalización por superar el 130 %. Incluye los efectos ya comprometidos; excluye nuevas decisiones y acontecimientos aleatorios. No es una predicción ni adelanta la partida.</p><table><thead><tr><th>Trimestre</th><th>Deuda (% PIB)</th></tr></thead><tbody>${points.map(p => `<tr><td>${p.turn}</td><td>${number(p.debt)}</td></tr>`).join('')}</tbody></table></details>`;
 }
 
 export function hemicycle(chamber) {

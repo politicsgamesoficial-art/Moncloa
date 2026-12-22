@@ -1,3 +1,5 @@
+import { moreDecisions } from './questions.js';
+
 export const METRICS = {
   approval: { label: 'Aprobación', unit: '%', min: 0, max: 100, start: 52, better: 1, description: 'Respaldo ciudadano a tu gobierno. Influye en el resultado electoral.' },
   growth: { label: 'Crecimiento', unit: '%', min: -12, max: 12, start: 1.9, better: 1, description: 'Evolución anual del PIB simulado. Ayuda a reducir el paro y la deuda.' },
@@ -292,6 +294,7 @@ export const DECISIONS = [
       option('digital-alternative', 'Simplificar trámites y compartir datos con consentimiento', 'La administración eliminará documentos duplicados y compartirá información entre organismos con consentimiento; simplifica gestiones, pero exige adaptar sistemas y establecer controles de privacidad.', {"debt":0.6,"services":3,"trust":2,"growth":0.1}, null, 'Reduce documentos y desplazamientos innecesarios.', 'Adaptar sistemas y proteger datos exige inversión.', { low: { approval: 1, income: 5, security: 1 }, middle: { approval: 1, income: 5, security: 1 }, high: { approval: 0, income: 0, security: 0 } }),
     ],
   },
+  ...moreDecisions(option, later),
 ];
 
 export const REFORMS = [

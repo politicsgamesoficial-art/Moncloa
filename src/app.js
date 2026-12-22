@@ -1,13 +1,18 @@
 import { MEDIA_LEAK_CHANCE, MINISTER_PROFILES, PORTFOLIOS, RESHUFFLE_COST, SCANDAL_DRAG } from './cabinet.js';
 import { getCabinetDemand, reshuffleMinister } from './engine.js';
-import { getVictorySummary, VICTORY_QUARTERS } from './engine.js';
+import { callEarlyElection, canCallEarlyElection, completedLegislatures, EARLY_ELECTION_BACKLASH, electionDeadline, getVictorySummary, legislatureStart, MIN_EARLY_ELECTION_TURN, TERMS, VICTORY_QUARTERS } from './engine.js';
 import { GAME_MODES, METRICS, REFORMS } from './content.js';
 import { authorizeCovertCampaign, covertCampaignOffer } from './engine.js';
-import { nameGovernment, getDecision, getParliament, decide, passReform, nextTerm, electionForecast, loadGame, growthImpact, setInvestitureVote, resolveInvestiture } from './engine.js';
-import { tallyInvestiture, ELECTION_REFERENCE, ELECTION_ISSUES, BUDGET_SECTORS, PARTY_LOGOS, PLAYER_COLOR } from './politics.js';
+import { nameGovernment, getDecision, getParliament, decide, passReform, nextTerm, electionForecast, loadGame, growthImpact, getInvestiturePlan, setInvestitureVote, resolveInvestiture, foreignOutlook, gridRisk } from './engine.js';
+import { tallyInvestiture, investitureOffer, investitureFits, ELECTION_REFERENCE, ELECTION_ISSUES, BUDGET_SECTORS, PARTY_LOGOS, PLAYER_COLOR, PARTIES, proposalSupportFor } from './politics.js';
 import { mapSvg, mapLegend, LOCATIONS } from './geography.js';
 import { budgetChart, debtChart, hemicycle, governmentMap, historicalChart } from './charts.js';
-import { HOUSEHOLDS, HOUSEHOLD_REFERENCE, SECTORS, SECTOR_BASE } from './economy.js';
+import { HOUSEHOLDS, HOUSEHOLD_REFERENCE, SECTORS, START_YEAR, MODEL_INFLATION, demographicOutlook, priceLevel, sectorBaselines } from './economy.js';
+import { SECTOR_REFERENCES, DEMOGRAPHIC_REFERENCE, IRPF_REFERENCE, VOTE_REFERENCE, ATENEO_REFERENCES } from './spain-data.js';
+import { policyTiming } from './policy-timing.js';
+import { mountAccount } from './account.js';
+
+void mountAccount();
 
 const $ = selector => document.querySelector(selector);
 const STORAGE_KEY = 'la-moncloa-game-v2';
@@ -18,7 +23,8 @@ const number = value => numberFormat.format(value);
 const signed = value => `${value > 0 ? '+' : ''}${number(value)}`;
 const tone = (key, delta) => delta === 0 ? 'neutral' : delta * METRICS[key].better > 0 ? 'good' : 'bad';
 const initials = Object.fromEntries(Object.entries(METRICS).map(([key, metric]) => [key, metric.start]));
-const period = elapsed => ({ year: 2028 + Math.floor(elapsed / 4), quarter: elapsed % 4 + 1 });
+const period = elapsed => ({ year: START_YEAR + Math.floor(elapsed / 4), quarter: elapsed % 4 + 1 });
+const source = (url, label) => `<a class="source-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`;
 let selected = null;
 let chartMetric = 'approval';
 let chartScope = 'current';
@@ -81,7 +87,10 @@ const dateLabel = elapsed => {
   const date = period(elapsed);
   return `${date.year} T${date.quarter}`;
 };
-const crossesElection = due => due > state.term * 16;
+const crossesElection = due => {
+  const deadline = electionDeadline(state);
+  return due > deadline && deadline < VICTORY_QUARTERS;
+};
 function socialEffects(groups) {
   return Object.entries(groups || {}).map(([key, effects]) => `<p class="delayed-note"><strong>${HOUSEHOLDS[key].label}:</strong> ${Object.entries(effects).map(([field, value]) => `${field === 'approval' ? 'aprobación' : field === 'income' ? 'renta mensual' : 'seguridad económica'} ${signed(value)} ${field === 'income' ? '€' : 'puntos'}`).join(' · ')}</p>`).join('');
 }
@@ -89,31 +98,45 @@ function sectorEffects(effects) {
   return effects ? `<p class="delayed-note"><strong>Actividad sectorial:</strong> ${Object.entries(effects).map(([id, value]) => `${SECTORS[id].label} ${signed(value)}`).join(' · ')} (puntos de índice).</p>` : '';
 }
 function delayedPreview(delayed, start) {
-  if (!delayed) return '';
   const due = start + delayed.turns;
-  return `<p class="delayed-note">◷ Previsto para ${dateLabel(due)} (${delayed.turns} trimestres)${crossesElection(due) ? ' · después de las próximas elecciones' : ''}: ${esc(delayed.text)}<br>${effectChips(delayed.effects)}</p>${sectorEffects(delayed.sectorEffects)}`;
+  const contributions = delayed.contributionPoints ? `<p class="delayed-note">Cotizaciones: ${signed(delayed.contributionPoints)} puntos de PIB de referencia al entrar en vigor, hasta el límite del modelo.</p>` : '';
+  return `<p class="delayed-note">◷ Previsto para ${dateLabel(due)} (${delayed.turns} trimestres)${crossesElection(due) ? ' · después de las próximas elecciones' : ''}: ${esc(delayed.text)}<br>${effectChips(delayed.effects)}</p>${sectorEffects(delayed.sectorEffects)}${socialEffects(delayed.groupEffects)}${contributions}`;
 }
 function socialPanel() {
-  return `<section class="panel social-panel"><div class="panel-heading"><h2>La sociedad</h2></div><p class="chart-description">La aprobación general pondera cada grupo según su proporción de hogares en España. <a class="source-link" href="${HOUSEHOLD_REFERENCE}" target="_blank" rel="noopener noreferrer">CaixaBank Research, a partir de la ECV del INE (rentas de 2023)</a>.${state.societySince > 0 ? ` Datos de la partida desde ${dateLabel(state.societySince)}.` : ''}</p><div class="social-grid">${Object.entries(HOUSEHOLDS).map(([key, { label, weight }]) => {
-    const group = state.groups[key];
-    const opinion = group.approval >= 65 ? 'Favorable' : group.approval >= 45 ? 'Dividida' : 'Crítica';
-    return `<article class="social-group"><h3>${label} · ${number(weight * 100)} % de hogares</h3><p>${opinion} · aprobación ${number(group.approval)} %</p><p>Renta disponible simulada: ${number(group.income)} €/mes</p><p>Seguridad económica: ${number(group.security)} / 100</p></article>`;
-  }).join('')}</div></section>`;
+  const prices = priceLevel(state.elapsed, state.simulationSince);
+  const base = dateLabel(state.simulationSince);
+  return `<section class="panel social-panel"><div class="panel-heading"><h2>La sociedad</h2></div>
+    <p class="chart-description">La aprobación se pondera por hogares (${source(HOUSEHOLD_REFERENCE, 'ECV: rentas de 2023')}). Para la seguridad cuenta lo que la renta puede comprar, no solo su importe nominal. Inflación simulada: ${MODEL_INFLATION} % anual; precios ${signed((prices - 1) * 100)} % desde ${base}.</p>
+    <div class="social-grid">${Object.entries(HOUSEHOLDS).map(([key, { label, weight }]) => {
+      const group = state.groups[key];
+      const opinion = group.approval >= 65 ? 'Favorable' : group.approval >= 45 ? 'Dividida' : 'Crítica';
+      return `<article class="social-group"><h3>${label} · ${number(weight * 100)} % de hogares</h3><p>${opinion} · aprobación ${number(group.approval)} %</p><p>Renta disponible: ${number(group.income)} €/mes nominales. Equivale a <strong>${number(group.income / prices)} €/mes</strong> a precios de ${base}.</p><p>Seguridad económica: ${number(group.security)} / 100</p></article>`;
+    }).join('')}</div></section>`;
 }
 
 function sectorsPanel() {
-  return `<section class="panel sectors-panel"><div class="panel-heading"><h2>Sectores de la economía</h2></div><p class="chart-description">Índices simulados de actividad, con base ${SECTOR_BASE}${state.sectorsSince ? ` desde ${dateLabel(state.sectorsSince)}` : ''}. Las medidas, las obras y los acontecimientos mueven estos índices. Sus cambios influyen en el crecimiento y, a través de él, en el empleo; la pérdida de actividad también pesa en las elecciones.</p><dl class="sector-grid">${Object.entries(SECTORS).map(([id, { label }]) => {
-    const activity = state.sectors[id];
-    const change = activity - SECTOR_BASE;
-    return `<div class="sector-item" data-sector="${id}"><dt>${label}</dt><dd><strong>${number(activity)}</strong><small class="${change > 0 ? 'good' : change < 0 ? 'bad' : ''}">${change ? `${signed(change)} frente a la base` : 'Sin variación'}</small></dd></div>`;
-  }).join('')}</dl></section>`;
+  const baselines = sectorBaselines(state.sectorBasis);
+  const basis = state.sectorBasis === 'legacy' ? 'Esta partida conserva su escala original, de base 100.'
+    : 'Los valores iniciales equivalen a 100 más la mitad de la variación interanual de cada indicador.';
+  return `<section class="panel sectors-panel"><div class="panel-heading"><h2>Sectores de la economía</h2></div>
+    <p class="chart-description">${basis} Las fuentes de España se detallan por sector. Los índices no son porcentajes ni cuotas del PIB.</p>
+    <dl class="sector-grid">${Object.entries(SECTORS).map(([id, { label }]) => {
+      const activity = state.sectors[id];
+      const baseline = baselines[id];
+      const change = Math.round((activity - baseline) * 10) / 10;
+      const reference = SECTOR_REFERENCES[id];
+      return `<div class="sector-item" data-sector="${id}"><dt>${label}</dt><dd><strong>${number(activity)}</strong>
+        <small class="${change > 0 ? 'good' : change < 0 ? 'bad' : ''}">Referencia inicial: ${number(baseline)}${change ? ` · ${signed(change)} puntos` : ''}</small>
+        <small>${esc(reference.indicator)}: ${esc(reference.value)}. ${source(reference.url, reference.period)}</small></dd></div>`;
+    }).join('')}</dl>${state.sectorsSince ? `<p class="chart-description">Esta partida registra los sectores desde ${dateLabel(state.sectorsSince)}; se conserva el progreso anterior sin reconstruir datos.</p>` : ''}</section>`;
 }
 function projectsPanel() {
-  return `<section class="panel projects-panel"><div class="panel-heading"><h2>Proyectos a largo plazo</h2></div>${state.projects.length ? state.projects.map(project => {
+  const visible = state.projects.filter(project => !project.phase || project.status === 'pending');
+  return `<section class="panel projects-panel"><div class="panel-heading"><h2>Proyectos y efectos previstos</h2></div>${visible.length ? visible.map(project => {
     const duration = project.due - project.started;
     const progress = project.status === 'completed' ? 100 : Math.max(0, Math.min(100, (state.elapsed - project.started) / Math.max(1, duration) * 100));
     const remaining = Math.max(0, project.due - state.elapsed);
-    return `<article class="project-item"><h3>${esc(project.name)}</h3>${project.infrastructure ? `<p class="project-location">${esc(project.infrastructure.kind)} · ${project.infrastructure.locations.map(id => esc(LOCATIONS[id].label)).join(', ')} · visible en el mapa</p>` : ''}<p>${project.status === 'completed' ? `Terminado en ${dateLabel(project.completedAt)}` : `En marcha · ${remaining} trimestre${remaining === 1 ? '' : 's'} restante${remaining === 1 ? '' : 's'}`}</p><p>Inicio: ${dateLabel(project.started)} · Previsto: ${dateLabel(project.due)}${project.status === 'pending' && crossesElection(project.due) ? ' · supera las próximas elecciones' : ''}</p><progress max="100" value="${progress}" aria-label="Progreso de ${esc(project.name)}"></progress><p>${esc(project.text)}</p><div class="effect-chips">${effectChips(project.effects)}</div>${sectorEffects(project.sectorEffects)}</article>`;
+    return `<article class="project-item"><h3>${esc(project.name)}${project.phase ? ` · ${project.phase === 'medium' ? 'medio plazo' : 'largo plazo'}` : ''}</h3>${project.infrastructure ? `<p class="project-location">${esc(project.infrastructure.kind)} · ${project.infrastructure.locations.map(id => esc(LOCATIONS[id].label)).join(', ')} · visible en el mapa</p>` : ''}<p>${project.status === 'completed' ? `Terminado en ${dateLabel(project.completedAt)}` : `En marcha · ${remaining} trimestre${remaining === 1 ? '' : 's'} restante${remaining === 1 ? '' : 's'}`}</p><p>Inicio: ${dateLabel(project.started)} · Previsto: ${dateLabel(project.due)}${project.status === 'pending' && crossesElection(project.due) ? ' · supera las próximas elecciones' : ''}</p><progress max="100" value="${progress}" aria-label="Progreso de ${esc(project.name)}"></progress><p>${esc(project.text)}</p><div class="effect-chips">${effectChips(project.effects)}</div>${sectorEffects(project.sectorEffects)}</article>`;
   }).join('') : '<p class="chart-description">Todavía no hay proyectos en marcha ni terminados.</p>'}</section>`;
 }
 const indexFormat = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 2 });
@@ -136,9 +159,10 @@ function gdpProjection() {
 }
 
 const magnitudeFormat = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 3 });
+const currentGrowthImpact = () => growthImpact(state.stats, state.elapsed + 1, state.contributionPoints, state.budget);
 
 function quarterlyExample(impact) {
-  const { growth, unemployment, debtGrowth, debtBase, debtServices, debtTotal } = impact;
+  const { growth, unemployment, debtGrowth, debtBase, debtServices, debtInterest, debtPensions, debtEmployment, debtTotal } = impact;
   const levelAfter = (key, delta) => {
     const { min, max } = METRICS[key];
     return number(Math.round(Math.min(max, Math.max(min, state.stats[key] + delta)) * 10) / 10);
@@ -148,12 +172,12 @@ function quarterlyExample(impact) {
   const costs = debtBase + debtServices;
   return `<p>El ${number(growth)} % es la tasa <strong>anual del PIB</strong>. Las cifras de abajo son cambios de otros indicadores <strong>en un trimestre</strong>, no cambios de esa tasa.</p>
     <p><strong>Desempleo:</strong> por sí solo, el crecimiento ${contribution(unemployment, 'puntos porcentuales')}. Con tu paro actual del ${number(state.stats.unemployment)} %, quedaría en torno al <strong>${levelAfter('unemployment', unemployment)} %</strong>, antes de otras medidas o acontecimientos.</p>
-    <p><strong>Deuda:</strong> el crecimiento ${contribution(debtGrowth, 'puntos de PIB')}. El coste base y los servicios, juntos, aportarían ${pointFormat.format(costs)} puntos. El saldo sería <strong>${pointFormat.format(debtTotal)} puntos de PIB</strong>: de tu ${number(state.stats.debt)} % actual a aproximadamente el ${levelAfter('debt', debtTotal)} % del PIB.</p>
+    <p><strong>Deuda:</strong> el crecimiento ${contribution(debtGrowth, 'puntos de PIB')}. El saldo de base y servicios aporta ${pointFormat.format(costs)} puntos; los intereses ${pointFormat.format(debtInterest)}, las pensiones adicionales ${pointFormat.format(debtPensions)} y el efecto del empleo sobre IRPF y cotizaciones ${pointFormat.format(debtEmployment)}. El saldo sería <strong>${pointFormat.format(debtTotal)} puntos de PIB</strong>: del ${number(state.stats.debt)} % a aproximadamente el ${levelAfter('debt', debtTotal)} % del PIB.</p>
     <p>Esto mide cuánto pesa la deuda en relación con la economía. Que ese porcentaje baje no significa necesariamente que el Estado deba menos euros.</p>`;
 }
 
 function growthPanel() {
-  const impact = growthImpact(state.stats);
+  const impact = currentGrowthImpact();
   return `<section class="country-explainer growth-panel"><strong>Cómo afecta el crecimiento</strong>${gdpProjection()}
     <details><summary>Efecto sobre el paro, la deuda y la renta este trimestre</summary>
     ${quarterlyExample(impact)}
@@ -179,19 +203,21 @@ function metricExplanation(key) {
       break;
     }
     case 'growth':
-      return `<div class="metric-explanation"><p>Mide cuánto aumenta o disminuye en un año el valor de lo que produce el país.</p>${quarterlyExample(growthImpact(s))}</div>`;
+      return `<div class="metric-explanation"><p>Mide cuánto aumenta o disminuye en un año el valor de lo que produce el país.</p>${quarterlyExample(currentGrowthImpact())}</div>`;
     case 'unemployment':
       definition = 'Es el porcentaje de la población activa que busca trabajo y no lo encuentra. No incluye a quienes no buscan empleo.';
       example = `Con un paro del ${number(s.unemployment)} %, aproximadamente ${Math.round(s.unemployment * 10)} de cada 1.000 personas activas buscan empleo. En el juego, si el paro supera el 15 % o el PIB cae, la aprobación pierde 1,2 puntos ese trimestre. Con tu paro y tu crecimiento (${number(s.growth)} %), esa penalización ${s.unemployment > 15 || s.growth < 0 ? 'se activaría' : 'no se activaría'} si los valores se mantuvieran.`;
       break;
     case 'debt':
       definition = 'Compara la deuda pública acumulada con lo que produce el país en un año. No es el gasto del trimestre ni una deuda individual.';
-      example = `Por cada 100 € de producción anual en tu partida, el Estado debe ${number(s.debt)} €. Si la deuda supera el 130 % del PIB, el juego resta 1 punto de confianza y 0,1 puntos de crecimiento por trimestre. Con tu ${number(s.debt)} % actual, esa penalización ${s.debt > 130 ? 'se activaría' : 'no se activaría'}.`;
+      example = `Por cada 100 € de producción anual en tu partida, el Estado debe ${number(s.debt)} €. Los intereses reducen el margen que queda para financiar los servicios. Al superar el 120 % pueden surgir más ocasiones de reducir la deuda; por encima del 130 %, el juego también resta confianza y crecimiento.`;
       break;
-    case 'services':
-      definition = 'Este índice resume la capacidad de la sanidad, la educación y las ayudas públicas. No mide cuánto dinero se ha gastado.';
-      example = `Con ${number(s.services)} de 100 puntos, ${s.services >= 70 ? 'alcanzas' : `te faltan ${number(70 - s.services)} puntos para alcanzar`} el umbral de 70. Si al cerrar el trimestre los servicios están en 70 o más, aportan 0,4 puntos de aprobación antes de otros efectos.`;
+    case 'services': {
+      definition = 'Este índice resume la capacidad de la sanidad, la educación y la protección social. Los intereses y las pensiones adicionales reducen el margen que queda para financiarlas.';
+      const { fundedServices, servicesFunding } = currentGrowthImpact();
+      example = `Con tus prioridades, queda el ${number(fundedServices)} % del gasto para estas partidas, sin contar la reserva adicional de pensiones. ${servicesFunding < 0 ? `La falta de financiación restaría ${number(-servicesFunding)} puntos de servicios este trimestre` : 'La financiación basta para evitar un deterioro'} antes de aplicar nuevas medidas. Puedes proteger estas partidas para amortiguar intereses altos. A partir de 70 puntos de servicios, el cierre del trimestre aporta 0,4 puntos de aprobación.`;
       break;
+    }
     case 'cohesion': {
       definition = 'Mide hasta qué punto los grupos sociales y los territorios del país comparten oportunidades y conviven sin grandes divisiones.';
       const alternative = s.cohesion <= 95 ? s.cohesion + 5 : s.cohesion - 5;
@@ -322,8 +348,53 @@ function renderOpeningInvestiture() {
 
 function renderInvestiture() {
   const chamber = getParliament(state);
-  const tally = tallyInvestiture(chamber, state.election.votes);
-  $('#decision-panel').innerHTML = `<section class="election-card investiture-card"><p class="eyebrow">LAS URNAS HAN HABLADO · LEGISLATURA ${state.term}</p><h2 id="decision-title" tabindex="-1">También puedes<br>gobernar en minoría.</h2><p>Tu partido ha obtenido ${state.election.seats} de 350 escaños. No tener 176 no implica perder el gobierno: negocia apoyos y abstenciones para la investidura.</p><p><strong>Primera votación:</strong> 176 síes. <strong>Segunda, 48 horas después:</strong> más síes que noes. Las abstenciones no cuentan como no.</p><p class="simulation-note">Acuerdos ficticios: elige el voto que consigues negociar con cada partido. No predicen el comportamiento de los partidos reales ni garantizan apoyos para todas tus leyes.</p><div class="investiture-parties">${chamber.filter(party => party.id !== 'player' && party.seats > 0).map(party => `<label><span><span class="legend-dot" style="background:${party.color}"></span>${esc(party.name)} · ${party.seats}</span><select data-investiture="${party.id}" aria-label="Acuerdo de investidura con ${esc(party.name)}">${[['no', 'Sin acuerdo · No'], ['yes', 'Acuerdo · Sí'], ['abstain', 'Abstención']].map(([value, label]) => `<option value="${value}" ${(state.election.votes[party.id] || 'no') === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>`).join('')}</div><p class="investiture-tally" role="status">${tally.yes} síes · ${tally.no} noes · ${tally.abstain} abstenciones</p><p>${tally.won ? `La investidura saldría adelante en ${tally.round === 1 ? 'primera votación por mayoría absoluta' : 'segunda votación por mayoría simple'}.` : 'Con estos acuerdos, la investidura no saldría adelante. Puedes seguir negociando antes de votar.'}</p><button class="primary-button" data-action="investiture">Celebrar la investidura →</button>${governmentMap(state, state.term)}</section>`;
+  const { votes } = state.election;
+  const tally = tallyInvestiture(chamber, votes);
+  const plan = getInvestiturePlan(state, chamber);
+  const available = plan.capacity - plan.cost;
+  const offers = chamber.filter(party => party.id !== 'player' && party.seats > 0).map(party => {
+    const current = votes[party.id] ?? 'no';
+    const abstain = investitureOffer(party, 'abstain');
+    const yes = investitureOffer(party, 'yes');
+    const otherCosts = plan.cost - (current === 'yes' ? yes.cost : current === 'abstain' ? abstain.cost : 0);
+    const budgetRoom = plan.budgetRoom - (Object.hasOwn(plan.priorities, abstain.sector) ? 0 : state.budget[abstain.sector]);
+    const fits = offer => investitureFits(otherCosts + offer.cost, plan.capacity, budgetRoom);
+    return `<label><span><span class="legend-dot" style="background:${party.color}"></span>${esc(party.name)} · ${party.seats}
+      <small>Exige priorizar ${esc(BUDGET_SECTORS[abstain.sector].label.toLowerCase())}.</small></span>
+      <select data-investiture="${party.id}" aria-label="Acuerdo de investidura con ${esc(party.name)}">
+        <option value="no" ${current === 'no' ? 'selected' : ''}>Sin acuerdo · No</option>
+        <option value="abstain" ${current === 'abstain' ? 'selected' : ''} ${fits(abstain) ? '' : 'disabled'}>Abstención · ${abstain.cost}</option>
+        <option value="yes" ${current === 'yes' ? 'selected' : ''} ${fits(yes) ? '' : 'disabled'}>Apoyo · ${yes.cost}</option>
+      </select></label>`;
+  }).join('');
+  $('#decision-panel').innerHTML = `<section class="election-card investiture-card">
+    <p class="eyebrow">LAS URNAS HAN HABLADO · LEGISLATURA ${state.term}</p><h2 id="decision-title" tabindex="-1">Negocia la investidura.</h2>
+    <p>Tu partido tiene ${state.election.seats} de 350 escaños. Necesitas 176 síes en primera votación o más síes que noes en segunda. Sin pacto, la oposición vota no.</p>
+    <p class="simulation-note">Cada acuerdo consume margen y traslada recursos de partidas no pactadas a la prioridad que exige el socio. El margen político depende de tus escaños y de la confianza institucional. Los acuerdos son ficticios y solo se pagan si ganas la investidura.</p>
+    <p class="investiture-tally" role="status">${available} de ${plan.capacity} puntos de negociación libres · ${number(plan.debt)} puntos de PIB de deuda comprometidos</p>
+    <div class="investiture-parties">${offers}</div>
+    <p class="investiture-tally" role="status">${tally.yes} síes · ${tally.no} noes · ${tally.abstain} abstenciones</p>
+    <p>${tally.won ? `La investidura saldría adelante en ${tally.round === 1 ? 'primera votación por mayoría absoluta' : 'segunda votación por mayoría simple'}.` : 'Con estos pactos, no hay votos para la investidura. Puedes revisar las ofertas antes de votar.'}</p>
+    <button class="primary-button" data-action="investiture">Celebrar la investidura →</button>${governmentMap(state, state.term)}</section>`;
+}
+
+function supportMarks(matches) {
+  return matches.length ? `<span class="proposal-matches">${matches.map(party => `<span role="img" class="proposal-dot" style="--party-color:${party.color}" title="${esc(party.title)}" aria-label="Coincidencia documentada: ${esc(party.name)}"></span>`).join('')}</span>` : '';
+}
+
+function previewPolicy(policy, start) {
+  const { immediate, scheduled } = policyTiming(policy);
+  return `<div class="effect-chips">${effectChips(immediate.effects)}</div>${sectorEffects(immediate.sectorEffects)}${socialEffects(immediate.groupEffects)}
+    ${scheduled.map(stage => delayedPreview(stage, start)).join('')}`;
+}
+
+function earlyElectionResult() {
+  const { previousSeats } = state.earlyElection;
+  const cost = state.history.at(-1).breakdown?.election;
+  const seats = state.election.seats;
+  return `<div class="last-resolution"><p class="eyebrow">ELECCIONES ANTICIPADAS · ${previousSeats} → ${seats} ESCAÑOS PROPIOS</p>
+    <strong>${seats < previousSeats ? 'El adelanto sale mal: pierdes escaños.' : seats > previousSeats ? 'El adelanto te da más escaños.' : 'Conservas tus escaños.'}</strong>
+    ${cost ? `<div class="effect-chips">${effectChips(cost)}</div>` : ''}</div>`;
 }
 
 function renderDecision() {
@@ -331,6 +402,7 @@ function renderDecision() {
     if (state.elapsed === 0) renderOpeningInvestiture();
     else {
       renderInvestiture();
+      if (state.earlyElection) $('#decision-title').insertAdjacentHTML('afterend', earlyElectionResult());
       const demand = getCabinetDemand(state);
       if (demand) $('#decision-panel [data-action="investiture"]').insertAdjacentHTML('beforebegin', coalitionCabinetNote(demand));
     }
@@ -340,6 +412,7 @@ function renderDecision() {
     const election = state.election;
     const won = state.status === 'won';
     $('#decision-panel').innerHTML = `<section class="election-card"><p class="eyebrow">LAS URNAS HAN HABLADO · LEGISLATURA ${state.term}</p><h2 id="decision-title" tabindex="-1">${won ? 'España te da<br>otro mandato.' : 'Gobernar también<br>es saber salir.'}</h2><p>${won ? 'Has conseguido la confianza del Congreso para seguir gobernando, con mayoría absoluta o con más síes que noes. El país que heredas conserva sus avances, deudas y desafíos.' : 'No has obtenido la confianza del Congreso en la investidura. Tu legado no desaparece: puedes revisar cada decisión que te ha traído hasta aquí.'}</p><div class="election-number">${election.seats}<small> / 350 escaños</small></div><div class="election-breakdown">Mayoría absoluta: 176 · Índice electoral: ${number(election.vote)} / 100${election.investiture ? ` · Investidura: ${election.investiture.yes} síes, ${election.investiture.no} noes y ${election.investiture.abstain} abstenciones` : ''}</div>${governmentMap(state, state.term)}<a class="country-link" href="#balance">Revisar el legado de mi gobierno <span aria-hidden="true">↗</span></a><button class="primary-button" data-action="${won ? 'next-term' : 'restart'}">${won ? 'Formar el nuevo gobierno' : 'Volver a intentarlo'} <span aria-hidden="true">→</span></button></section>`;
+    if (state.earlyElection) $('#decision-title').insertAdjacentHTML('afterend', earlyElectionResult());
     if (won) {
       const demand = getCabinetDemand(state);
       $('#decision-panel [data-action="next-term"]').insertAdjacentHTML('beforebegin', `<details id="term-cabinet" class="cabinet-chooser">
@@ -351,7 +424,25 @@ function renderDecision() {
   const option = decision.options.find(item => item.id === selected);
   const last = state.history.at(-1);
   const lastResult = last ? `<div class="last-resolution"><p class="eyebrow">MEDIDA FIRMADA · TRIMESTRE ANTERIOR</p><strong>${esc(last.choice)}</strong><details><summary>Consultar sus consecuencias</summary><div class="effect-chips">${effectChips(last.changes)}</div>${last.events.length ? `<ul>${last.events.map(event => `<li>${esc(event)}</li>`).join('')}</ul>` : '<p>La economía ha evolucionado junto a los efectos de la medida.</p>'}</details></div>` : '';
-  $('#decision-panel').innerHTML = `<article class="decision-card">${lastResult}<div class="decision-top"><span class="category-tag">${esc(decision.category)}</span><span class="decision-number">DECISIÓN ${String(state.turn + 1).padStart(2, '0')} / 16</span></div><div class="decision-body"><h2 id="decision-title" tabindex="-1">${esc(decision.title)}</h2><p class="decision-brief">${esc(decision.brief)}</p><p class="decision-context">${esc(decision.context)}</p><p class="decision-question">¿QUÉ CAMINO TOMARÁ TU GOBIERNO?</p><div class="options" role="group" aria-label="Opciones de gobierno">${decision.options.map((item, index) => `<button class="option ${selected === item.id ? 'selected' : ''}" data-option="${item.id}" aria-pressed="${selected === item.id}"><span class="option-letter" aria-hidden="true">${String.fromCharCode(65 + index)}</span><span class="option-content"><strong>${esc(item.label)}</strong><small class="option-ideology">${esc(item.ideology.label)}</small><small>${esc(item.description)}</small><small><strong>Ventaja:</strong> ${esc(item.advantage)}</small><small><strong>Desventaja:</strong> ${esc(item.disadvantage)}</small></span>${selected === item.id ? '<span class="selection-check" aria-hidden="true">✓</span>' : ''}</button>`).join('')}</div></div><div class="decision-footer"><p class="preview-label">${option ? 'Efectos directos de la medida · antes de la evolución del país' : 'Selecciona una medida para conocer sus efectos'}</p>${option ? `<div class="effect-chips">${effectChips(option.effects)}</div>${sectorEffects(option.sectorEffects)}${socialEffects(option.groupEffects)}${option.budget ? `<p class="delayed-note">Prioridades del presupuesto: ${Object.entries(option.budget).map(([key, value]) => `${esc(BUDGET_SECTORS[key].label)} ${value > 0 ? 'gana' : 'cede'} peso relativo`).join(' · ')}. El reparto se ajusta de nuevo al 100 %.</p>` : ''}${delayedPreview(option.delayed, state.elapsed + 1)}` : ''}<div class="decision-submit"><span class="small">${state.turn === 15 ? 'El siguiente paso son las elecciones.' : 'Un trimestre. Una decisión. Sus consecuencias.'}</span><button class="primary-button" data-action="decide" ${!option ? 'disabled' : ''}>${state.turn === 15 ? 'Firmar e ir a las urnas' : 'Firmar y avanzar trimestre'} <span aria-hidden="true">→</span></button></div></div></article>`;
+  const chamber = getParliament(state);
+  const matches = decision.options.map(item => proposalSupportFor(chamber, item.id));
+  const selectedMatches = option ? matches[decision.options.indexOf(option)] : [];
+  const deadline = electionDeadline(state);
+  const toVictory = state.elapsed + 1 === VICTORY_QUARTERS;
+  const toBallot = !toVictory && state.elapsed + 1 === deadline;
+  const termLength = deadline - legislatureStart(state);
+  $('#decision-panel').innerHTML = `<article class="decision-card">${lastResult}
+    <div class="decision-top"><span class="category-tag">${esc(decision.category)}</span><span class="decision-number">DECISIÓN ${String(state.turn + 1).padStart(2, '0')} / ${termLength}</span></div>
+    <div class="decision-body"><h2 id="decision-title" tabindex="-1">${esc(decision.title)}</h2><p class="decision-brief">${esc(decision.brief)}</p><p class="decision-context">${esc(decision.context)}</p>
+    <p class="decision-question">¿QUÉ CAMINO TOMARÁ TU GOBIERNO?</p>
+    ${matches.some(list => list.length) ? '<p class="chart-description">Los puntos señalan propuestas similares documentadas entre los seis partidos reales con más escaños. No representan votos en tu partida.</p>' : ''}
+    <div class="options" role="group" aria-label="Opciones de gobierno">${decision.options.map((item, index) => `<button class="option ${selected === item.id ? 'selected' : ''}" data-option="${item.id}" aria-pressed="${selected === item.id}"><span class="option-letter" aria-hidden="true">${String.fromCharCode(65 + index)}</span><span class="option-content"><strong>${esc(item.label)}</strong>${supportMarks(matches[index])}<small class="option-ideology">${esc(item.ideology.label)}</small><small>${esc(item.description)}</small><small><strong>Ventaja:</strong> ${esc(item.advantage)}</small><small><strong>Desventaja:</strong> ${esc(item.disadvantage)}</small></span>${selected === item.id ? '<span class="selection-check" aria-hidden="true">✓</span>' : ''}</button>`).join('')}</div></div>
+    <div class="decision-footer"><p class="preview-label">${option ? 'Al firmar y en los próximos trimestres · antes de otros acontecimientos' : 'Selecciona una medida para conocer sus efectos'}</p>
+    ${option ? `${previewPolicy(option, state.elapsed + 1)}
+      ${option.budget ? `<p class="delayed-note">Prioridades del presupuesto: ${Object.entries(option.budget).map(([key, value]) => `${esc(BUDGET_SECTORS[key].label)} ${value > 0 ? 'gana' : 'cede'} peso relativo`).join(' · ')}.</p>` : ''}
+      ${selectedMatches.length ? `<p class="delayed-note"><strong>Fuentes de la propuesta:</strong> ${selectedMatches.map(party => source(party.url, party.title)).join(' · ')}</p>` : ''}` : ''}
+    <div class="decision-submit"><span class="small">${state.earlyElection ? 'Elecciones anticipadas convocadas.' : toBallot ? 'El siguiente paso son las elecciones.' : 'Un trimestre. Una decisión. Sus consecuencias.'}</span><button class="primary-button" data-action="decide" ${!option ? 'disabled' : ''}>${toVictory ? 'Firmar y completar el mandato' : toBallot ? 'Firmar e ir a las urnas' : 'Firmar y avanzar trimestre'} <span aria-hidden="true">→</span></button></div>
+    ${canCallEarlyElection(state) ? '<button type="button" class="outline-button early-election-button" data-action="open-early-election" aria-haspopup="dialog">Convocar elecciones anticipadas</button>' : ''}</div></article>`;
 }
 
 function renderCountryPanel() {
@@ -370,6 +461,17 @@ function partyEmblem(logo) {
 
 function partyBadge(logo, initials) {
   return `<span class="party-badge" style="--party-color:${PLAYER_COLOR}" title="Logo: ${esc(PARTY_LOGOS[logo].label)}">${partyEmblem(logo)}<span>${esc(initials)}</span></span>`;
+}
+
+function voterReference() {
+  const rows = PARTIES.filter(party => Object.hasOwn(VOTE_REFERENCE.groups, party.id)).map(party => {
+    const { gender, age } = VOTE_REFERENCE.groups[party.id];
+    return `<tr><th scope="row">${esc(party.name)}</th><td>${signed(gender)} pp</td><td>${signed(age)} pp</td></tr>`;
+  }).join('');
+  return `<details class="parliament-explainer"><summary>Brechas de voto por edad y género</summary>
+    <p>Ateneo del Dato · ${esc(VOTE_REFERENCE.period)}. Son diferencias, no cuotas de voto. El juego pondera ambas brechas con el cambio proyectado de la composición adulta por edad y sexo (${source(DEMOGRAPHIC_REFERENCE.projectionUrl, 'INE')}); no estima participación ni cambia la primera cámara.</p>
+    <table class="reference-table"><thead><tr><th scope="col">Partido</th><th scope="col">Mujeres − hombres</th><th scope="col">Mayores de 65 − jóvenes de 18 a 24</th></tr></thead><tbody>${rows}</tbody></table>
+    <p>${source(VOTE_REFERENCE.url, 'Encuesta CIS de referencia')}</p></details>`;
 }
 
 function renderParliament() {
@@ -391,6 +493,7 @@ function renderParliament() {
     ? `<strong>Reparto simulado en las últimas elecciones.</strong> Principales problemas: ${state.opposition.issues.map(id => ELECTION_ISSUES[id].toLowerCase()).join(', ')}.`
     : `<strong>Reparto de referencia.</strong> Basado en los resultados del <a href="${ELECTION_REFERENCE.url}" target="_blank" rel="noopener noreferrer">${ELECTION_REFERENCE.date} (RTVE / Interior)</a> hasta las próximas elecciones de la partida.`;
   $('#parliament-panel').innerHTML = `<div class="panel-heading"><h2>El arte de la mayoría</h2><span class="panel-kicker">CONGRESO</span></div>${hemicycle(chamber)}<p class="seat-count">${state.ownSeats} <span>/ 350 escaños propios</span></p><p class="parliament-label">${state.ownSeats >= 176 ? 'Mayoría absoluta propia' : 'Sin mayoría propia'} · ${supportSummary}</p><ul class="party-legend">${legend}</ul><p class="parliament-source">${composition}</p><details class="parliament-explainer"><summary>¿Qué significa el apoyo político?</summary><p><strong>Escaños propios:</strong> los diputados marrones de tu partido. Cambian solo en elecciones.</p><p><strong>Apoyos parlamentarios:</strong> votos disponibles para aprobar reformas y Presupuestos. Pueden incluir otros partidos o ser menores que tus escaños si falla la disciplina de voto. El juego exige 176; conseguir apoyos no cambia la composición del Congreso.</p><p><strong>Investidura:</strong> puedes formar gobierno sin 176 si consigues más síes que noes en segunda votación; abstenerse no implica apoyar todas tus reformas.</p><p><strong>Aprobación:</strong> respaldo ciudadano, no diputados. El pronóstico electoral no cambia la cámara.</p><p>Un punto = un diputado. Los ${350 - state.ownSeats} escaños ajenos se reparten por restos mayores. Tras cada elección se usa la situación de los hogares, los sectores y los problemas nacionales; el reparto y los acuerdos no predicen resultados reales.</p></details><div class="forecast"><div>Si hoy hubiera elecciones<strong>${forecast.low}–${forecast.high} escaños propios</strong></div><span class="forecast-badge">${label}</span></div>`;
+  $('#parliament-panel').insertAdjacentHTML('beforeend', voterReference());
 }
 
 function renderCovertCampaign() {
@@ -418,15 +521,37 @@ function renderReforms() {
     const approved = state.reforms.includes(reform.id);
     const reason = approved ? '✓ Reforma aprobada' : state.status !== 'playing' ? 'Mandato finalizado' : state.reformUsed ? 'Siguiente trimestre' : state.stats.seats < 176 ? 'Necesitas 176 apoyos' : 'Llevar al Congreso →';
     const disabled = approved || state.status !== 'playing' || state.reformUsed || state.stats.seats < 176;
-    return `<article class="reform-card"><span class="reform-tag">${esc(reform.tag)}</span><h3>${esc(reform.name)}</h3><p>${esc(reform.description)}</p><div class="effect-chips">${effectChips(reform.effects)}</div>${sectorEffects(reform.sectorEffects)}${reform.delayed && !approved ? delayedPreview(reform.delayed, state.elapsed) : ''}<button class="reform-button ${approved ? 'approved' : ''}" data-reform="${reform.id}" aria-label="${esc(reform.name)}: ${reason}" ${disabled ? 'disabled' : ''}>${reason}</button></article>`;
+    return `<article class="reform-card"><span class="reform-tag">${esc(reform.tag)}</span><h3>${esc(reform.name)}</h3><p>${esc(reform.description)}</p>${!approved ? previewPolicy(reform, state.elapsed) : ''}<button class="reform-button ${approved ? 'approved' : ''}" data-reform="${reform.id}" aria-label="${esc(reform.name)}: ${reason}" ${disabled ? 'disabled' : ''}>${reason}</button></article>`;
   }).join('');
 }
 
-function renderCountryDetails() {
+function structuralPanel() {
+  const { age65Share, affiliates, pensioners, ratio } = demographicOutlook(state.elapsed, state.stats.unemployment);
+  const { readiness, risk, leverage } = foreignOutlook(state);
+  const { irpfGDP, contributionsGDP } = currentGrowthImpact();
+  const rows = IRPF_REFERENCE.groups.map(({ label, quota }) => `<tr><th scope="row">${esc(label)}</th><td>${number(quota)} %</td></tr>`).join('');
+  return `<section class="panel structural-panel"><div class="panel-heading"><h2>Demografía, ingresos y capacidad del país</h2></div>
+    <dl class="sector-grid">
+      <div class="sector-item"><dt>Afiliados por pensionista</dt><dd><strong>${number(ratio)}</strong><small>${number(affiliates)} millones de afiliados · ${number(pensioners)} millones de pensionistas. Población de 65 o más años: ${number(age65Share)} % en el escenario.</small></dd></div>
+      <div class="sector-item"><dt>Ingresos laborales simulados</dt><dd><strong>${number(irpfGDP)} % del PIB en IRPF</strong><small>Cotizaciones: ${number(contributionsGDP)} % del PIB. Más empleo eleva ambos ingresos, manteniendo el resto constante.</small></dd></div>
+      <div class="sector-item"><dt>Posición exterior simulada</dt><dd><strong>${number(leverage)} / 100</strong><small>Capacidad de defensa: ${number(readiness)} / 100. Riesgo anual de escalada: ${number(risk)} %. La capacidad tarda en ajustarse al gasto disponible.</small></dd></div>
+      <div class="sector-item"><dt>Interrupción de suministro eléctrico</dt><dd><strong>${number(gridRisk(state))} % anual</strong><small>Probabilidad del juego, vinculada a la capacidad energética. Las interrupciones afectan a fábricas, actividad y costes.</small></dd></div>
+    </dl>
+    <p class="chart-description">La jubilación del baby boom presiona el presupuesto con el paso de los años. Bases: ${source(DEMOGRAPHIC_REFERENCE.affiliatesUrl, 'Afiliación')}, ${source(DEMOGRAPHIC_REFERENCE.pensionersUrl, 'Pensionistas')} y ${source(DEMOGRAPHIC_REFERENCE.projectionUrl, 'Proyección de población del INE')}. ${esc(DEMOGRAPHIC_REFERENCE.period)}.</p>
+    <details class="parliament-explainer"><summary>¿Quién aporta la cuota del IRPF?</summary>
+      <p>${esc(IRPF_REFERENCE.period)}. Son porcentajes de la cuota total, no tipos impositivos ni grupos de toda la población. Base: ${number(IRPF_REFERENCE.declarations)} declaraciones.</p>
+      <table class="reference-table"><thead><tr><th scope="col">Declaraciones ordenadas por ingresos</th><th scope="col">Parte de la cuota</th></tr></thead><tbody>${rows}</tbody></table>
+      <p>${source(IRPF_REFERENCE.url, 'Datos de base de la Agencia Tributaria')}</p></details>
+    <details class="parliament-explainer"><summary>Otras referencias de Ateneo del Dato</summary>
+      ${ATENEO_REFERENCES.filter(item => item.url !== IRPF_REFERENCE.url && item.url !== VOTE_REFERENCE.url).map(item => `<p>${source(item.url, item.title)} · ${esc(item.period)}. ${esc(item.detail)}</p>`).join('')}</details>
+  </section>`;
+}
+
+function renderCountryDetails(society) {
   $('#country-details').innerHTML = Object.entries(METRICS).map(([key, metric]) => {
     const delta = Math.round((state.stats[key] - metric.start) * 10) / 10;
     return `<article class="detail-card"><h2><button type="button" class="detail-trigger" data-explain="${key}" aria-haspopup="dialog">${esc(metric.label)}</button></h2><div class="detail-value">${key === 'growth' ? signed(state.stats[key]) : number(state.stats[key])} <small>${esc(metric.unit)}</small></div><p>${esc(metric.description)}</p><span class="delta ${tone(key, delta)}">${signed(delta)} ${['growth', 'unemployment', 'debt'].includes(key) ? 'pp' : key === 'seats' ? 'escaños' : 'puntos'} desde que llegaste al Gobierno</span><span class="detail-action" aria-hidden="true">Explicación e historial ↗</span></article>`;
-  }).join('') + `<section class="panel national-map"><div class="panel-heading"><h2>Las obras que cambian el país</h2></div><p class="chart-description">Canarias en recuadro; las obras se sitúan por localidad. Los indicadores son nacionales.</p>${mapSvg('map-country', state.projects)}${mapKey}<details><summary>Obras y ubicaciones</summary>${state.projects.filter(p => p.infrastructure).map(p => `<p>${esc(p.name)} · ${p.infrastructure.locations.map(id => esc(LOCATIONS[id].label)).join(', ')} · ${p.status === 'completed' ? 'terminada' : 'en obra'}</p>`).join('') || '<p>Aún no has iniciado infraestructuras físicas.</p>'}</details><p class="chart-description">Cartografía: Natural Earth, dominio público.</p></section>` + sectorsPanel() + socialPanel() + growthPanel();
+  }).join('') + `<section class="panel national-map"><div class="panel-heading"><h2>Las obras que cambian el país</h2></div><p class="chart-description">Canarias en recuadro; las obras se sitúan por localidad. Los indicadores son nacionales.</p>${mapSvg('map-country', state.projects)}${mapKey}<details><summary>Obras y ubicaciones</summary>${state.projects.filter(p => p.infrastructure).map(p => `<p>${esc(p.name)} · ${p.infrastructure.locations.map(id => esc(LOCATIONS[id].label)).join(', ')} · ${p.status === 'completed' ? 'terminada' : 'en obra'}</p>`).join('') || '<p>Aún no has iniciado infraestructuras físicas.</p>'}</details><p class="chart-description">Cartografía: Natural Earth, dominio público.</p></section>` + sectorsPanel() + society + structuralPanel() + growthPanel();
 }
 
 function renderVictory() {
@@ -454,11 +579,11 @@ function renderHistory() {
   const seats = closed ? state.ownSeats : state.election?.seats ?? `${forecast.low}–${forecast.high}`;
   const seatLabel = closed ? 'Escaños propios al cierre' : state.election ? 'Escaños en las urnas' : 'Previsión de escaños';
   $('#legacy-summary').innerHTML = `<div class="legacy-overview"><div><strong>${state.elapsed}</strong><span>Trimestres gobernados</span></div><div><strong>${state.reforms.length}</strong><span>Reformas estructurales</span></div><div><strong>${number(state.stats.approval)}%</strong><span>Aprobación actual</span></div><div><strong>${seats}</strong><span>${seatLabel}</span></div></div>`;
-  const completedTerms = Array.from({ length: Math.floor(state.elapsed / 16) }, (_, i) => i + 1);
+  const completedTerms = Array.from({ length: completedLegislatures(state) }, (_, i) => i + 1);
   $('#legacy-summary').innerHTML += `<div class="ideology-history">${completedTerms.map(term => governmentMap(state, term)).join('')}</div>`;
   $('#history').innerHTML = state.history.length ? [...state.history].reverse().map(item => {
     const date = period(item.turn - 1);
-    return `<article class="history-item"><span class="history-period">${date.year} · TRIMESTRE ${date.quarter} / ${esc(item.category.toUpperCase())}</span><h2>${esc(item.title)}</h2><p class="chosen-policy">${esc(item.choice)}</p><div class="effect-chips">${effectChips(item.changes)}</div>${item.events.length ? `<ul>${item.events.map(event => `<li>${esc(event)}</li>`).join('')}</ul>` : ''}${item.breakdown ? `<details><summary>Desglose de contribuciones</summary>${Object.entries({ policy: 'Medida', cabinet: 'Gabinete', delayed: 'Proyectos', economy: 'Economía', event: 'Acontecimientos', society: 'Sociedad' }).map(([key, label]) => key === 'cabinet' && !item.breakdown.cabinet ? '' : `<p>${label}</p><div class="effect-chips">${effectChips(item.breakdown[key] || {}) || '<span>Sin cambios</span>'}</div>`).join('')}</details>` : ''}</article>`;
+    return `<article class="history-item"><span class="history-period">${date.year} · TRIMESTRE ${date.quarter} / ${esc(item.category.toUpperCase())}</span><h2>${esc(item.title)}</h2><p class="chosen-policy">${esc(item.choice)}</p><div class="effect-chips">${effectChips(item.changes)}</div>${item.events.length ? `<ul>${item.events.map(event => `<li>${esc(event)}</li>`).join('')}</ul>` : ''}${item.breakdown ? `<details><summary>Desglose de contribuciones</summary>${Object.entries({ policy: 'Medida', cabinet: 'Gabinete', delayed: 'Proyectos', economy: 'Economía', event: 'Acontecimientos', society: 'Sociedad', election: 'Coste del adelanto electoral' }).map(([key, label]) => item.breakdown[key] ? `<p>${label}</p><div class="effect-chips">${effectChips(item.breakdown[key]) || '<span>Sin cambios</span>'}</div>` : '').join('')}</details>` : ''}</article>`;
   }).join('') : '<div class="empty-history"><h2>Tu historia está por escribir.</h2><p>Las medidas que firmes y sus consecuencias quedarán registradas aquí. El primer capítulo te espera en el despacho.</p><a href="#despacho">Tomar mi primera decisión →</a></div>';
 }
 
@@ -477,14 +602,18 @@ function renderAll() {
     state.elapsed === 0 ? 'INVESTIDURA INICIAL' : 'RESULTADO ELECTORAL';
   $('#date-stamp').innerHTML = `<strong>${date.year}<span class="date-divider"></span>T${date.quarter}</strong><p>${dateContext}</p>`;
   const toVictory = VICTORY_QUARTERS - state.elapsed;
-  const toElection = 16 - state.turn;
-  const clock = state.status !== 'playing' ? 'La ciudadanía ha decidido' : toVictory <= toElection
-    ? `${toVictory} ${toVictory === 1 ? 'trimestre' : 'trimestres'} para la victoria` : `${toElection} trimestres para las urnas`;
-  $('#sidebar-term').innerHTML = `<p class="eyebrow">EL RELOJ DE TU GOBIERNO</p><strong>Legislatura ${String(state.term).padStart(2, '0')}</strong><div class="term-progress" role="progressbar" aria-label="Progreso de la legislatura" aria-valuenow="${state.turn}" aria-valuemin="0" aria-valuemax="16"><span style="width:${state.turn / 16 * 100}%"></span></div><div class="term-meta"><span>${clock}</span><span>${state.turn}/16</span></div>`;
-  renderMetrics(); renderDecision(); renderCountryPanel(); renderChart(); renderParliament(); renderReforms(); renderCountryDetails(); renderHistory();
+  const deadline = electionDeadline(state);
+  const toElection = deadline - state.elapsed;
+  const termLength = deadline - legislatureStart(state);
+  const clock = state.status !== 'playing' ? 'La ciudadanía ha decidido' : state.earlyElection ? 'Urnas anticipadas en 1 trimestre' : toVictory <= toElection
+    ? `${toVictory} ${toVictory === 1 ? 'trimestre' : 'trimestres'} para la victoria`
+    : `${toElection} ${toElection === 1 ? 'trimestre' : 'trimestres'} para las urnas`;
+  $('#sidebar-term').innerHTML = `<p class="eyebrow">EL RELOJ DE TU GOBIERNO</p><strong>Legislatura ${String(state.term).padStart(2, '0')}</strong><div class="term-progress" role="progressbar" aria-label="Progreso de la legislatura" aria-valuenow="${state.turn}" aria-valuemin="0" aria-valuemax="${termLength}"><span style="width:${state.turn / termLength * 100}%"></span></div><div class="term-meta"><span>${clock}</span><span>${state.turn}/${termLength}</span></div>`;
+  const society = socialPanel();
+  renderMetrics(); renderDecision(); renderCountryPanel(); renderChart(); renderParliament(); renderReforms(); renderCountryDetails(society); renderHistory();
   $('#budget-panel').innerHTML = budgetChart(state);
   $('#debt-panel').innerHTML = debtChart(state);
-  $('#desk-social').innerHTML = socialPanel();
+  $('#desk-social').innerHTML = society;
   $('#desk-projects').innerHTML = projectsPanel();
   renderCovertCampaign();
   renderCabinet();
@@ -698,6 +827,14 @@ document.addEventListener('change', event => {
   );
 });
 $('#cabinet-panel').addEventListener('toggle', event => { if (event.currentTarget.open) renderCabinet(); });
+$('#early-election-dialog form').addEventListener('submit', event => {
+  if (event.submitter?.value !== 'call') return;
+  event.preventDefault();
+  $('#early-election-dialog').close();
+  commitAction(callEarlyElection(state), 'Convocatoria firmada. Tras la próxima decisión, el país irá a las urnas.', selected);
+  $('#decision-title').focus();
+});
+$('#early-election-help').textContent = `La legislatura dura hasta ${TERMS} trimestres. Tras ${MIN_EARLY_ELECTION_TURN}, puedes adelantar las urnas desde el despacho. Si pierdes escaños propios, el adelanto te cuesta aprobación, confianza y cohesión.`;
 $('#help-button').addEventListener('click', () => $('#help-dialog').showModal());
 $('#new-button').addEventListener('click', startNewGameSetup);
 
@@ -717,6 +854,11 @@ $('#main').addEventListener('click', event => {
   } else if (button.dataset.reform) {
     const reform = REFORMS.find(item => item.id === button.dataset.reform);
     commitAction(passReform(state, reform.id), `El Congreso aprueba «${reform.name}». Sus efectos ya forman parte del país.`, selected);
+  } else if (button.dataset.action === 'open-early-election') {
+    const forecast = electionForecast(state);
+    $('#early-election-forecast').textContent = `Tienes ${state.ownSeats} escaños propios. La previsión actual es de ${forecast.low}–${forecast.high}; no garantiza el resultado.`;
+    $('#early-election-cost').innerHTML = effectChips(EARLY_ELECTION_BACKLASH);
+    $('#early-election-dialog').showModal();
   } else if (button.dataset.action === 'reshuffle') {
     const select = button.closest('.cabinet-ministry').querySelector('[data-minister-profile]');
     const id = select.dataset.ministerProfile;
@@ -735,8 +877,9 @@ $('#main').addEventListener('click', event => {
     }
     const exposed = result.covertCampaign?.exposed && !state.covertCampaign?.exposed;
     commitAction(result, exposed ? 'La prensa destapa la operación. Consulta el impacto en Tu legado.'
-      : result.cabinet !== state.cabinet ? 'Una filtración salpica al gabinete. Puedes revisar al titular en el despacho.'
-        : 'Medida firmada. El país avanza un trimestre; consulta las consecuencias o sigue gobernando.');
+      : result.election && state.earlyElection ? 'Las urnas anticipadas ya tienen resultado.'
+        : result.cabinet !== state.cabinet ? 'Una filtración salpica al gabinete. Puedes revisar al titular en el despacho.'
+          : 'Medida firmada. El país avanza un trimestre; consulta las consecuencias o sigue gobernando.');
     $('#decision-title').focus({ preventScroll: true });
     if (matchMedia('(max-width: 720px)').matches) $('#decision-panel').scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
   } else if (button.dataset.action === 'opening-investiture') {
@@ -744,7 +887,7 @@ $('#main').addEventListener('click', event => {
     $('#decision-title').focus({ preventScroll: true });
   } else if (button.dataset.action === 'investiture') {
     const result = resolveInvestiture(state);
-    commitAction(result, result.status === 'won' ? 'Investidura aprobada. Puedes formar gobierno.' : 'La investidura no ha obtenido la confianza de la cámara.');
+    commitAction(result, result.status === 'won' ? 'Investidura aprobada. Se aplican las concesiones pactadas.' : 'Investidura rechazada. No se pagan las concesiones.');
     $('#decision-title').focus({ preventScroll: true });
   } else if (button.dataset.action === 'next-term') {
     commitAction(nextTerm(state, chosenCabinet($('#term-cabinet'))), 'Nuevo gobierno formado. Las consecuencias de tu mandato siguen contigo.');
