@@ -451,6 +451,7 @@ function renderDecision() {
     <div class="decision-top"><span class="category-tag">${esc(decision.category)}</span><span class="decision-number">DECISIÓN ${String(state.turn + 1).padStart(2, '0')} / ${termLength}</span></div>
     <div class="decision-body"><h2 id="decision-title" tabindex="-1">${esc(decision.title)}</h2><p class="decision-brief">${esc(decision.brief)}</p><p class="decision-context">${esc(decision.context)}</p>
     <p class="decision-question">¿QUÉ CAMINO TOMARÁ TU GOBIERNO?</p>
+    ${!decision.proposedOptions ? '<p class="decision-context"><strong>«Sin votación»:</strong> puedes firmar estas decisiones sin que el Congreso las apruebe.</p>' : ''}
     ${matches.some(list => list.length) ? '<p class="chart-description">Los puntos señalan propuestas similares documentadas entre los seis partidos reales con más escaños. No representan votos en tu partida.</p>' : ''}
     <div class="options" role="group" aria-label="Opciones de gobierno">${optionCards}</div></div>
     <div class="decision-footer"><p class="preview-label">${option ? 'Al firmar y en los próximos trimestres · antes de otros acontecimientos' : 'Selecciona una medida para conocer sus efectos'}</p>
