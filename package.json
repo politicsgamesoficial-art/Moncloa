@@ -6,7 +6,7 @@
   "description": "Simulador ficticio de la presidencia de España, para navegador.",
   "scripts": {
     "start": "node server.mjs",
-    "check": "node --check server.mjs && node --check src/content.js && node --check src/questions.js && node --check src/economy.js && node --check src/spain-data.js && node --check src/engine.js && node --check src/policy-timing.js && node --check src/app.js && node --check src/politics.js && node --check src/party-proposals.js && node --check src/geography.js && node --check src/spain-geometry.js && node --check src/charts.js",
+    "check": "node --check server.mjs && node --check src/content.js && node --check src/questions.js && node --check src/economy.js && node --check src/spain-data.js && node --check src/engine.js && node --check src/policy-timing.js && node --check src/app.js && node --check src/account.js && node --check src/account-config.js && node --check src/politics.js && node --check src/party-proposals.js && node --check src/geography.js && node --check src/spain-geometry.js && node --check src/charts.js",
     "test": "node --test tests/*.test.js"
   }
 }
