@@ -157,4 +157,7 @@ dialog{background:var(--panel);color:var(--text);border:1px solid #46515a;border
 .cabinet-ministry .outline-button{margin-top:6px;min-height:38px}
 .cabinet-ministry .cabinet-alert{color:var(--red);font-weight:600;overflow-wrap:anywhere}
 .election-card .cabinet-alert,.election-card .coalition-cabinet-note{color:#8e493c}
+.ballot-panel{margin:14px 0;padding:12px;border:1px solid #d5cec2;border-radius:8px;color:var(--ink);font-size:12px}
+.ballot-panel p+p{margin-top:8px}.ballot-panel ul{list-style:none;padding:0;margin:8px 0}.ballot-panel li{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;border-top:1px solid #d5cec2;padding:6px 0}.ballot-panel li span{min-width:0}.ballot-panel li strong{max-width:60%;text-align:right;overflow-wrap:anywhere}.ballot-panel .legend-dot{vertical-align:middle}
+@media(max-width:420px){.ballot-panel li{display:block}.ballot-panel li strong{display:block;max-width:none;text-align:left;padding-left:15px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}

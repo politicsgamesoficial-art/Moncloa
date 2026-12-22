@@ -66,6 +66,74 @@ export function proposalSupportFor(chamber, optionId) {
     });
 }
 
+// Coordenadas y acuerdos de juego: no representan votos ni compromisos reales.
+const BALLOT_PROFILES = {
+  pp: [35, -5], vox: [35, -55], psoe: [-25, 30], frente: [-65, 50],
+  erc: [-45, 50], bildu: [-60, 45], junts: [15, 20], aa: [-65, 45],
+  compromis: [-45, 45], bng: [-55, 45], pnv: [20, 15], cc: [10, 10], upn: [40, -20],
+};
+
+function rivalGovernment(rivals, opening) {
+  const present = new Map(rivals.map(party => [party.id, party]));
+  if (opening) return ['pp', 'vox'].filter(id => present.has(id));
+
+  // Bloques compatibles simplificados; se prefiere una mayoría con pocos socios.
+  const blocs = [
+    ['pp', 'vox', 'upn', 'cc'],
+    ['psoe', 'frente', 'erc', 'bildu', 'junts', 'aa', 'compromis', 'bng', 'pnv', 'cc'],
+  ];
+  let majority;
+  for (const [id, ...partners] of blocs) {
+    const leader = present.get(id);
+    if (!leader) continue;
+    const available = partners.map(partner => present.get(partner)).filter(Boolean).sort((a, b) => b.seats - a.seats);
+    const ids = [id];
+    let seats = leader.seats;
+    for (const partner of available) {
+      if (seats >= 176) break;
+      seats += partner.seats;
+      ids.push(partner.id);
+    }
+    if (seats >= 176 && (!majority || ids.length < majority.ids.length ||
+        (ids.length === majority.ids.length && leader.seats > majority.leaderSeats))) {
+      majority = { ids, leaderSeats: leader.seats };
+    }
+  }
+  if (majority) return majority.ids;
+  // Sin mayoría viable, gobierna en minoría el partido rival más votado.
+  const largest = rivals.reduce((best, party) => !best || party.seats > best.seats ? party : best, null);
+  return largest ? [largest.id] : [];
+}
+
+export function parliamentaryBallot(chamber, decision, opening) {
+  const rivals = chamber.filter(party => party.id !== 'player' && party.seats > 0);
+  const government = rivalGovernment(rivals, opening);
+  const support = Object.fromEntries(decision.options.map(option => [option.id, 0]));
+  const bestOption = (id, preferred) => {
+    const [economic, social] = BALLOT_PROFILES[id] ?? [0, 0];
+    let best;
+    let bestScore = -Infinity;
+    for (const option of decision.options) {
+      const ideology = option.ideology;
+      const distance = (economic - (ideology?.economic ?? 0)) ** 2 + (social - (ideology?.social ?? 0)) ** 2;
+      const overlap = PROPOSAL_SUPPORT[option.id]?.some(source => source.partyId === id);
+      const score = -distance + (overlap ? 1200 : 0) + (option.id === preferred ? 800 : 0);
+      if (score <= bestScore) continue;
+      bestScore = score;
+      best = option.id;
+    }
+    return best;
+  };
+  const leader = government[0];
+  const governmentChoice = leader ? bestOption(leader) : null;
+  const votes = rivals.map(({ id, name, color, seats }) => {
+    const optionId = id === leader ? governmentChoice : bestOption(id, government.includes(id) ? governmentChoice : null);
+    support[optionId] += seats;
+    return { id, name, color, seats, optionId };
+  });
+  return { government, votes, support };
+}
+
 export const ELECTION_ISSUES = Object.freeze({
   households: 'Situación de los hogares',
   employment: 'Desempleo',
