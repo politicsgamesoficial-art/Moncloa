@@ -90,7 +90,8 @@ dialog{background:var(--panel);color:var(--text);border:1px solid #46515a;border
 #party-initials::placeholder{text-transform:none}
 .party-logo-picker{min-width:0;margin:8px 0 0;padding:0;border:0}
 .party-logo-picker legend{padding:0 0 8px;font-weight:600}
-.party-logo-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.party-logo-options{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+@media(max-width:480px){.party-logo-options{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .setup-form .party-logo-choice{margin:0;cursor:pointer}
 .party-logo-choice>span{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 4px;border:1px solid var(--border);border-radius:6px;background:var(--panel-soft);color:var(--muted);font-size:11px}
 .party-logo-choice:hover>span{color:var(--text)}

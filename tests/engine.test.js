@@ -196,7 +196,7 @@ test('el guardado conserva efectos pendientes, reformas y decisiones sin volver 
 });
 
 test('guarda la identidad del partido y la conserva al ganar otra legislatura', () => {
-  const identity = { partyName: 'Unión del Río', presidentName: 'Inés O’Connor', partyInitials: 'UÑ-27', partyLogo: 'bridge' };
+  const identity = { partyName: 'Unión del Río', presidentName: 'Inés O’Connor', partyInitials: 'UÑ-27', partyLogo: 'lighthouse' };
   let game = nameGovernment(boost(createGame(33), 95), {
     ...identity,
     partyName: `  ${identity.partyName} `,
@@ -208,6 +208,14 @@ test('guarda la identidad del partido y la conserva al ganar otra legislatura', 
   const resumed = loadGame(JSON.stringify(nextTerm(game)));
   assert.deepEqual(resumed.identity, identity);
   assert.equal(resumed.term, 2);
+});
+
+test('reemplaza la estrella solo al cargar una partida guardada y conserva su progreso', () => {
+  const game = decide(createGame(33), 'housing-public');
+  const identity = { partyName: 'Horizonte Común', presidentName: 'Lucía Martín', partyInitials: 'HC', partyLogo: 'star' };
+  const expected = { ...game, identity: { ...identity, partyLogo: 'sun' } };
+  assert.deepEqual(loadGame(JSON.stringify({ ...game, identity })), expected);
+  assert.throws(() => nameGovernment(game, identity), /logo/i);
 });
 
 test('completar la identidad mantiene el progreso de partidas antiguas con y sin nombres', () => {
