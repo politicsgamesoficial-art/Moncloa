@@ -116,10 +116,11 @@ function socialPanel() {
   const base = dateLabel(state.simulationSince);
   return `<section class="panel social-panel"><div class="panel-heading"><h2>La sociedad</h2></div>
     <p class="chart-description">La aprobación se pondera por hogares (${source(HOUSEHOLD_REFERENCE, 'ECV: rentas de 2023')}). Para la seguridad cuenta lo que la renta puede comprar, no solo su importe nominal. Inflación simulada: ${MODEL_INFLATION} % anual; precios ${signed((prices - 1) * 100)} % desde ${base}.</p>
+    <p class="chart-description">La opinión de tu partido va de 0 a 100 y parte de 50. Es distinta de la aprobación del Gobierno: recoge cómo recibe cada grupo tus votos en la oposición e influye en la previsión y el recuento según el peso de sus hogares.</p>
     <div class="social-grid">${Object.entries(HOUSEHOLDS).map(([key, { label, weight }]) => {
       const group = state.groups[key];
       const opinion = group.approval >= 65 ? 'Favorable' : group.approval >= 45 ? 'Dividida' : 'Crítica';
-      return `<article class="social-group"><h3>${label} · ${number(weight * 100)} % de hogares</h3><p>${opinion} · aprobación ${number(group.approval)} %</p><p>Renta disponible: ${number(group.income)} €/mes nominales. Equivale a <strong>${number(group.income / prices)} €/mes</strong> a precios de ${base}.</p><p>Seguridad económica: ${number(group.security)} / 100</p></article>`;
+      return `<article class="social-group"><h3>${label} · ${number(weight * 100)} % de hogares</h3><p>${opinion} · aprobación del Gobierno ${number(group.approval)} %</p><p><strong>Opinión de tu partido: ${number(state.partyOpinion[key])} / 100</strong></p><p>Renta disponible: ${number(group.income)} €/mes nominales. Equivale a <strong>${number(group.income / prices)} €/mes</strong> a precios de ${base}.</p><p>Seguridad económica: ${number(group.security)} / 100</p></article>`;
     }).join('')}</div></section>`;
 }
 
@@ -461,10 +462,47 @@ function supportBadge(seats) {
 }
 
 function ballotOutcome(item) {
+  const { optionId, yes, chosenYes, swing } = item.ballot;
   const decision = DECISIONS.find(entry => entry.id === item.decisionId);
-  const choice = decision?.options.find(option => option.id === item.ballot.optionId);
+  const choice = decision?.options.find(option => option.id === optionId);
   const enacted = item.optionId ? item.choice : 'Ninguna propuesta alcanzó la mayoría';
-  return `<p><strong>Tu voto:</strong> ${esc(choice?.label ?? item.ballot.optionId)}</p><p><strong>Resultado:</strong> ${esc(enacted)} · ${item.ballot.yes} votos${item.optionId ? '' : ' (mayor recuento)'}</p>`;
+  const tally = chosenYes === undefined ? '' : ` · ${chosenYes}/${LEGISLATIVE_MAJORITY} votos`;
+  const alternative = swing && !item.optionId ? decision?.options.find(option => option.id === swing.optionId) : null;
+  const influence = chosenYes === undefined ? '' : swing
+    ? item.optionId ? 'Tus escaños fueron decisivos para aprobar la medida.'
+      : `Con tus escaños, «${esc(alternative?.label ?? swing.optionId)}» habría alcanzado ${swing.yes} votos.`
+    : 'Con los demás votos tal como se emitieron, tus escaños no podían cambiar el resultado.';
+  return `<p><strong>Tu voto:</strong> ${esc(choice?.label ?? optionId)}${tally}</p><p><strong>Resultado:</strong> ${esc(enacted)} · ${yes} votos${item.optionId ? '' : ' (mayor recuento)'}</p>${influence ? `<p>${influence}</p>` : ''}`;
+}
+
+function ballotHouseholds(item) {
+  const { reactions, householdEffects, swing } = item.ballot ?? {};
+  if (!reactions) return '';
+  const enacted = Boolean(item.optionId);
+  return `<section class="ballot-households">
+    <h3>Repercusión por grupo</h3>
+    <p>${enacted ? 'Efectos directos de la medida aprobada este trimestre, antes de otros cambios y de los topes de cada indicador.'
+      : 'No se ha aplicado ninguna medida. La economía y los acontecimientos del trimestre siguen su curso.'}</p>
+    <div class="social-grid">${Object.entries(HOUSEHOLDS).map(([key, { label }]) => {
+      const { stance, result, change } = reactions[key];
+      const effect = householdEffects?.[key];
+      const impact = [];
+      if (effect?.income) impact.push(`${signed(effect.income)} €/mes de renta real`);
+      if (effect?.security) impact.push(`${signed(effect.security)} puntos de seguridad económica`);
+      if (effect?.approval) impact.push(`${signed(effect.approval)} puntos de aprobación del Gobierno`);
+      const responsibility = swing ? ` · Por ${enacted ? 'hacer posible la aprobación' : 'no sacar adelante la alternativa'}: ${signed(result)}` : '';
+      const movement = change ? `${signed(change)} ${Math.abs(change) === 1 ? 'punto' : 'puntos'}` : 'sin cambios';
+      return `<article class="social-group"><h4>${label}</h4>
+        ${enacted ? `<p>Medida aprobada: ${impact.join(' · ') || 'sin efecto directo específico para este grupo'}.</p>` : ''}
+        <p><strong>Opinión de tu partido: ${movement}.</strong></p>
+        <p>Por tu postura: ${signed(stance)}${responsibility}.${roundOpinion(stance + result) !== change ? ' El saldo queda limitado a la escala de 0 a 100.' : ''}</p>
+      </article>`;
+    }).join('')}</div>
+  </section>`;
+}
+
+function roundOpinion(value) {
+  return Math.round(value * 10) / 10;
 }
 
 function renderDecision() {
@@ -495,7 +533,7 @@ function renderDecision() {
   const decision = getDecision(state);
   const option = decision.options.find(item => item.id === selected);
   const last = state.history.at(-1);
-  const lastResult = last ? `<div class="last-resolution"><p class="eyebrow">${last.ballot ? 'VOTACIÓN · TRIMESTRE ANTERIOR' : 'MEDIDA FIRMADA · TRIMESTRE ANTERIOR'}</p>${last.ballot ? ballotOutcome(last) : `<strong>${esc(last.choice)}</strong>`}<details><summary>Consultar sus consecuencias</summary><div class="effect-chips">${effectChips(last.changes)}</div>${last.events.length ? `<ul>${last.events.map(event => `<li>${esc(event)}</li>`).join('')}</ul>` : '<p>La economía ha evolucionado durante el trimestre.</p>'}</details></div>` : '';
+  const lastResult = last ? `<div class="last-resolution"><p class="eyebrow">${last.ballot ? 'VOTACIÓN · TRIMESTRE ANTERIOR' : 'MEDIDA FIRMADA · TRIMESTRE ANTERIOR'}</p>${last.ballot ? ballotOutcome(last) : `<strong>${esc(last.choice)}</strong>`}<details><summary>Consultar sus consecuencias</summary>${ballotHouseholds(last)}<div class="effect-chips">${effectChips(last.changes)}</div>${last.events.length ? `<ul>${last.events.map(event => `<li>${esc(event)}</li>`).join('')}</ul>` : '<p>La economía ha evolucionado durante el trimestre.</p>'}</details></div>` : '';
   const chamber = getParliament(state);
   const ballot = decision.ballot;
   const listedOptions = decision.proposedOptions ?? decision.options;
@@ -588,6 +626,8 @@ function renderParliament() {
     if (debtPenalty) $('#parliament-panel').insertAdjacentHTML('beforeend',
       `<p class="debt-electoral bad">La previsión incluye ${pointFormat.format(-debtPenalty)} puntos electorales por la deuda.</p>`);
   }
+  if (!counted && state.inOpposition) $('#parliament-panel').insertAdjacentHTML('beforeend',
+    '<p class="chart-description">La previsión tiene en cuenta cómo reciben tus votos los hogares, según el peso de cada grupo. Puedes ver el saldo en <a href="#pais">La sociedad</a>.</p>');
   $('#parliament-panel').insertAdjacentHTML('beforeend', voterReference());
 }
 
@@ -683,7 +723,8 @@ function renderHistory() {
   if (!state.inOpposition) $('#legacy-summary').innerHTML += `<div class="ideology-history">${completedTerms.map(term => governmentMap(state, term)).join('')}</div>`;
   $('#history').innerHTML = state.history.length ? [...state.history].reverse().map(item => {
     const date = period(item.turn - 1);
-    return `<article class="history-item"><span class="history-period">${date.year} · TRIMESTRE ${date.quarter} / ${esc(item.category.toUpperCase())}</span><h2>${esc(item.title)}</h2>${item.ballot ? ballotOutcome(item) : `<p class="chosen-policy">${esc(item.choice)}</p>`}<div class="effect-chips">${effectChips(item.changes)}</div>${item.events.length ? `<ul>${item.events.map(event => `<li>${esc(event)}</li>`).join('')}</ul>` : ''}${item.breakdown ? `<details><summary>Desglose de contribuciones</summary>${Object.entries({ policy: 'Medida', cabinet: 'Gabinete', delayed: 'Proyectos', economy: 'Economía', event: 'Acontecimientos', society: 'Sociedad', election: 'Coste del adelanto electoral' }).map(([key, label]) => item.breakdown[key] ? `<p>${label}</p><div class="effect-chips">${effectChips(item.breakdown[key]) || '<span>Sin cambios</span>'}</div>` : '').join('')}</details>` : ''}</article>`;
+    const social = item.ballot?.reactions ? `<details><summary>Opinión y efectos de la votación</summary>${ballotHouseholds(item)}</details>` : '';
+    return `<article class="history-item"><span class="history-period">${date.year} · TRIMESTRE ${date.quarter} / ${esc(item.category.toUpperCase())}</span><h2>${esc(item.title)}</h2>${item.ballot ? ballotOutcome(item) : `<p class="chosen-policy">${esc(item.choice)}</p>`}${social}<div class="effect-chips">${effectChips(item.changes)}</div>${item.events.length ? `<ul>${item.events.map(event => `<li>${esc(event)}</li>`).join('')}</ul>` : ''}${item.breakdown ? `<details><summary>Desglose de contribuciones</summary>${Object.entries({ policy: 'Medida', cabinet: 'Gabinete', delayed: 'Proyectos', economy: 'Economía', event: 'Acontecimientos', society: 'Sociedad', election: 'Coste del adelanto electoral' }).map(([key, label]) => item.breakdown[key] ? `<p>${label}</p><div class="effect-chips">${effectChips(item.breakdown[key]) || '<span>Sin cambios</span>'}</div>` : '').join('')}</details>` : ''}</article>`;
   }).join('') : `<div class="empty-history"><h2>Tu historia está por escribir.</h2><p>${state.inOpposition ? 'Tus votos, los resultados y sus consecuencias' : 'Las medidas que firmes y sus consecuencias'} quedarán registrados aquí. El primer capítulo te espera en el despacho.</p><a href="#despacho">Tomar mi primera decisión →</a></div>`;
 }
 

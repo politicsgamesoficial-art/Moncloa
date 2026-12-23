@@ -17,6 +17,9 @@ export const MIN_EARLY_ELECTION_TURN = 4;
 export const EARLY_ELECTION_BACKLASH = Object.freeze({ approval: -4, trust: -6, cohesion: -5 });
 export const VICTORY_QUARTERS = 30 * 4;
 const SAVE_VERSION = 5;
+const NEUTRAL_PARTY_OPINION = 50;
+const HOUSEHOLD_KEYS = Object.keys(HOUSEHOLDS);
+const VOTE_STANCE_LIMIT = 2;
 const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
 const round = n => Math.round(n * 10) / 10;
 const decisionById = new Map(DECISIONS.map(item => [item.id, item]));
@@ -235,6 +238,10 @@ function addMilestones(projects, policy, scheduled, started) {
 
 const validGameMode = mode => typeof mode === 'string' && Object.hasOwn(GAME_MODES, mode);
 
+function neutralPartyOpinion() {
+  return Object.fromEntries(HOUSEHOLD_KEYS.map(key => [key, NEUTRAL_PARTY_OPINION]));
+}
+
 export function createGame(seed = Date.now(), mode = 'easy', profiles) {
   if (!validGameMode(mode)) throw new Error('Modo de juego desconocido.');
   const normalizedSeed = (Number(seed) >>> 0) || 2028;
@@ -248,7 +255,7 @@ export function createGame(seed = Date.now(), mode = 'easy', profiles) {
     mode, inOpposition: mode === 'hard', ownSeats: stats.seats, opposition: null, budget: { ...INITIAL_BUDGET }, budgetSince: 0, policyLog: [],
     sectors: { ...SECTOR_BASELINES }, sectorsSince: 0, sectorBasis: 'spain',
     simulationSince: 0, defenseReadiness: 50, lastProtest: 0, contributionPoints: 0,
-    status: election ? 'investiture' : 'playing', stats, groups, societySince: 0, deck, projects: [], reforms: [], reformUsed: false,
+    status: election ? 'investiture' : 'playing', stats, groups, partyOpinion: neutralPartyOpinion(), societySince: 0, deck, projects: [], reforms: [], reformUsed: false,
     quarterNotes: [], history: [], timeline: [{ turn: 0, stats: { ...stats }, groups }], election,
     cabinet: formCabinet({ profiles: mode === 'hard' ? undefined : profiles }),
   };
@@ -520,21 +527,75 @@ export function authorizeCovertCampaign(state) {
   return { ...state, stats, timeline, covertCampaign: { uses, started: state.elapsed, ends: state.elapsed + duration, exposed: false } };
 }
 
-function oppositionForecast(state, stats, elapsed, lastVote) {
-  const start = legislatureStart(state);
-  const quarters = elapsed - start;
-  let appeal = lastVote?.effects.approval ?? 0;
-  for (let index = start; index < state.history.length; index++) {
-    const { ballot, decisionId } = state.history[index];
-    if (!ballot) continue;
-    const option = decisionById.get(decisionId).options.find(item => item.id === ballot.optionId);
-    appeal += option.effects.approval ?? 0;
+function voteStance(option, key) {
+  return round(clamp(option.groupEffects?.[key]?.approval ?? option.effects.approval ?? 0, -VOTE_STANCE_LIMIT, VOTE_STANCE_LIMIT));
+}
+
+function oppositionVote(state, decision, selected) {
+  const { support } = decision.ballot;
+  const { ownSeats } = state;
+  const chosenSupport = support[selected.id] ?? 0;
+  const chosenYes = chosenSupport + ownSeats;
+  let option, alternative;
+  let yes = 0;
+  let alternativeYes = LEGISLATIVE_MAJORITY - 1;
+  for (const candidate of decision.options) {
+    const rivalVotes = support[candidate.id] ?? 0;
+    const votes = candidate === selected ? chosenYes : rivalVotes;
+    if (votes >= LEGISLATIVE_MAJORITY) {
+      option = candidate;
+      yes = votes;
+      break;
+    }
+    yes = Math.max(yes, votes);
+    const withPlayer = rivalVotes + ownSeats;
+    if (withPlayer > alternativeYes) {
+      alternative = candidate;
+      alternativeYes = withPlayer;
+    }
   }
 
-  // El rechazo al Ejecutivo y las propuestas que el partido respalda influyen
-  // en su crecimiento, pero cada trimestre solo mueve una parte del electorado.
+  // Los votos rivales se mantienen fijos: solo cuenta el resultado que podían cambiar tus escaños.
+  const decisiveOption = option ? (option === selected && chosenSupport < LEGISLATIVE_MAJORITY ? option : null) : alternative;
+  const partyOpinion = {};
+  const reactions = {};
+  for (const key of HOUSEHOLD_KEYS) {
+    const before = state.partyOpinion[key];
+    const stance = voteStance(selected, key);
+    const decisiveStance = decisiveOption ? voteStance(decisiveOption, key) : 0;
+    const result = round(decisiveStance * (option ? .5 : -.5)) || 0;
+    const after = round(clamp(before + stance + result, 0, 100));
+    partyOpinion[key] = after;
+    reactions[key] = { stance, result, change: round(after - before) || 0 };
+  }
+  return {
+    option, partyOpinion,
+    ballot: {
+      optionId: selected.id, yes, chosenYes, reactions,
+      ...(decisiveOption && { swing: { optionId: decisiveOption.id, yes: option ? yes : alternativeYes } }),
+    },
+  };
+}
+
+function voteHouseholdEffects(specific, commonApproval) {
+  if (!specific && !commonApproval) return undefined;
+  const effects = {};
+  for (const key of HOUSEHOLD_KEYS) {
+    const group = specific?.[key];
+    if (!group && !commonApproval) continue;
+    effects[key] = { ...group };
+    if (commonApproval) effects[key].approval = round(commonApproval + (group?.approval ?? 0));
+  }
+  return effects;
+}
+
+function oppositionForecast(state, stats, elapsed, partyOpinion = state.partyOpinion) {
+  const quarters = elapsed - legislatureStart(state);
+  let popularity = 0;
+  for (const key of HOUSEHOLD_KEYS) popularity += (partyOpinion[key] - NEUTRAL_PARTY_OPINION) * HOUSEHOLDS[key].weight;
+  // El saldo sustituye al atractivo global de los votos; no se suma a él.
   const incumbentSupport = stats.approval * .6 + stats.trust * .2 + stats.cohesion * .2;
-  const trend = clamp(2 + (50 - incumbentSupport) / 12 + (quarters ? appeal / (2 * quarters) : 0), -3, 5);
+  const trend = clamp(2 + (50 - incumbentSupport) / 12 + popularity / 30, -3, 5);
   const seats = clamp(state.ownSeats + Math.round(quarters * trend), 0, 350);
   const margin = Math.min(quarters, 8);
   return { vote: round(seats / 3.5), seats, low: Math.max(0, seats - margin), high: Math.min(350, seats + margin) };
@@ -592,15 +653,9 @@ export function decide(state, optionId) {
   const selected = decision.options.find(item => item.id === optionId);
   if (!selected) throw new Error('Esta opción no pertenece a la decisión actual.');
   const { inOpposition } = state;
-  let option = selected;
-  let yes = 0;
-  if (inOpposition) {
-    option = decision.options.find(item => {
-      const votes = (decision.ballot.support[item.id] ?? 0) + (item === selected ? state.ownSeats : 0);
-      yes = Math.max(yes, votes);
-      return votes >= LEGISLATIVE_MAJORITY;
-    });
-  }
+  const vote = inOpposition ? oppositionVote(state, decision, selected) : null;
+  const option = vote ? vote.option : selected;
+  const partyOpinion = vote?.partyOpinion ?? state.partyOpinion;
 
   const stats = { ...state.stats };
   const elapsed = state.elapsed + 1;
@@ -614,7 +669,8 @@ export function decide(state, optionId) {
   const budget = redistributeBudget(state.budget, option?.budget);
   const timing = option ? policyTiming(option) : null;
   const events = [...state.quarterNotes];
-  if (inOpposition) {
+  if (vote) {
+    const { yes } = vote.ballot;
     events.push(option ? `El Congreso aprueba «${option.label}» con ${yes} apoyos.`
       : `No se aprueba ninguna propuesta. La más votada obtiene ${yes} de los ${LEGISLATIVE_MAJORITY} apoyos necesarios.`);
   }
@@ -632,6 +688,10 @@ export function decide(state, optionId) {
     mergeGroupEffects(groupEffects, immediate.groupEffects);
   }
   breakdown.policy = difference(before, stats);
+  if (vote) {
+    const effects = voteHouseholdEffects(timing?.immediate.groupEffects, breakdown.policy.approval);
+    if (effects) vote.ballot.householdEffects = effects;
+  }
   before = { ...stats };
   const applyQuarterImpact = project => {
     apply(stats, project.effects, 1, inOpposition);
@@ -755,7 +815,7 @@ export function decide(state, optionId) {
   if (status !== 'victory' && elapsed === electionAt) {
     const roll = random(seed);
     seed = roll.seed;
-    const forecast = inOpposition ? oppositionForecast(state, stats, elapsed, selected)
+    const forecast = inOpposition ? oppositionForecast(state, stats, elapsed, partyOpinion)
       : electionForecast({ stats, elapsed: state.elapsed, covertCampaign });
     const margin = inOpposition ? Math.min(turn, 8) : 8;
     const seats = clamp(forecast.seats + Math.floor(roll.value * (2 * margin + 1)) - margin, 0, 350);
@@ -782,7 +842,7 @@ export function decide(state, optionId) {
     deck[state.turn] = decision.id;
   }
   return {
-    ...state, seed, turn, elapsed, deck, stats, groups, sectors, projects, status, election, opposition, budget,
+    ...state, seed, turn, elapsed, deck, stats, groups, partyOpinion, sectors, projects, status, election, opposition, budget,
     defenseReadiness, lastProtest, contributionPoints, reformUsed: false, quarterNotes: [],
     ownSeats: election ? election.seats : state.ownSeats,
     cabinet,
@@ -791,7 +851,7 @@ export function decide(state, optionId) {
     history: [...state.history, {
       turn: elapsed, decisionId: decision.id, optionId: option?.id ?? null, title: decision.title, category: decision.category,
       choice: option?.label ?? 'Ninguna medida aprobada', changes, events, breakdown, growthReport,
-      ...(inOpposition ? { ballot: { optionId: selected.id, yes } } : {}),
+      ...(vote && { ballot: vote.ballot }),
       ...(scandalLeakDue === undefined ? {} : { scandalLeakDue }),
     }],
     timeline: [...state.timeline, { turn: elapsed, stats: { ...stats }, groups }],
@@ -966,6 +1026,13 @@ function validGroups(groups) {
     return record(item) && finite(item.approval) && item.approval >= 0 && item.approval <= 100 && finite(item.income) && item.income >= 0 && item.income <= 50000 && finite(item.security) && item.security >= 0 && item.security <= 100;
   });
 }
+function validPartyOpinion(opinion) {
+  return record(opinion) && Object.keys(opinion).length === HOUSEHOLD_KEYS.length && HOUSEHOLD_KEYS.every(key => {
+    const value = opinion[key];
+    return finite(value) && value >= 0 && value <= 100 && round(value) === value;
+  });
+}
+
 function validGroupEffects(effects) {
   return effects === undefined || (record(effects) && Object.entries(effects).every(([key, group]) =>
     Object.hasOwn(HOUSEHOLDS, key) && record(group) && Object.entries(group).every(([metric, value]) =>
@@ -997,6 +1064,25 @@ function validCovertCampaign(state) {
     typeof campaign.exposed === 'boolean' && (!campaign.exposed || campaignReviewAt(campaign) <= state.elapsed));
 }
 
+function validVoteFeedback(ballot, options, enactedId) {
+  const { chosenYes, swing, reactions, householdEffects } = ballot;
+  if (chosenYes === undefined) return swing === undefined && reactions === undefined && householdEffects === undefined;
+  if (!int(chosenYes) || chosenYes > ballot.yes || (enactedId === ballot.optionId && chosenYes !== ballot.yes) ||
+      (enactedId === null && householdEffects !== undefined) || !validGroupEffects(householdEffects)) return false;
+  if (swing !== undefined && (!record(swing) || !int(swing.yes) || swing.yes < LEGISLATIVE_MAJORITY || swing.yes > 350 ||
+      (enactedId === null ? swing.optionId === ballot.optionId || !options.some(option => option.id === swing.optionId)
+        : swing.optionId !== enactedId || swing.optionId !== ballot.optionId || swing.yes !== ballot.yes))) return false;
+
+  const inRange = (value, limit) => finite(value) && Math.abs(value) <= limit && round(value) === value;
+  return record(reactions) && Object.keys(reactions).length === HOUSEHOLD_KEYS.length && HOUSEHOLD_KEYS.every(key => {
+    const reaction = reactions[key];
+    if (!record(reaction) || !inRange(reaction.stance, VOTE_STANCE_LIMIT) ||
+        (swing ? !inRange(reaction.result, VOTE_STANCE_LIMIT / 2) : reaction.result !== 0)) return false;
+    const total = round(reaction.stance + reaction.result);
+    return inRange(reaction.change, Math.abs(total)) && (total < 0 ? reaction.change <= 0 : reaction.change >= 0);
+  });
+}
+
 function validHistory(item, index) {
   if (!record(item) || item.turn !== index + 1 || !text(item.title) || !text(item.category) || !text(item.choice) || !validEffects(item.changes) || !Array.isArray(item.events) || !item.events.every(text)) return false;
   if (item.ballot !== undefined) {
@@ -1004,7 +1090,8 @@ function validHistory(item, index) {
     const { ballot } = item;
     if (!record(ballot) || !options?.some(option => option.id === ballot.optionId) || !int(ballot.yes) || ballot.yes > 350 ||
         (item.optionId === null ? ballot.yes >= LEGISLATIVE_MAJORITY
-          : ballot.yes < LEGISLATIVE_MAJORITY || !options.some(option => option.id === item.optionId))) return false;
+          : ballot.yes < LEGISLATIVE_MAJORITY || !options.some(option => option.id === item.optionId)) ||
+        !validVoteFeedback(ballot, options, item.optionId)) return false;
   }
   if (item.scandalLeakDue !== undefined && (item.turn % 4 !== 3 || !int(item.scandalLeakDue) || !LEAK_DELAYS.includes(item.scandalLeakDue - item.turn) ||
       !scandalById.get(item.decisionId)?.options.some(option => option.id === item.optionId && option.risksLeak))) return false;
@@ -1151,7 +1238,10 @@ function validElectionCalendar(state) {
 
 export function loadGame(raw) {
   const state = readGame(raw);
-  return state && state.elapsed >= VICTORY_QUARTERS && state.status !== 'victory'
+  if (!state) return null;
+  if (state.partyOpinion === undefined) state.partyOpinion = neutralPartyOpinion();
+  if (!validPartyOpinion(state.partyOpinion)) return null;
+  return state.elapsed >= VICTORY_QUARTERS && state.status !== 'victory'
     ? { ...state, status: 'victory', election: null }
     : state;
 }
