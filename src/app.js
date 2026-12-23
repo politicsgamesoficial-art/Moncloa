@@ -28,6 +28,7 @@ const source = (url, label) => `<a class="source-link" href="${esc(url)}" target
 let selected = null;
 let chartMetric = 'approval';
 let chartScope = 'current';
+let openingCabinetDraft = null;
 let toastTimer;
 let state;
 let storageProtected = false;
@@ -218,10 +219,12 @@ function metricExplanation(key) {
       break;
     case 'debt': {
       definition = `Compara la deuda pública con la producción de un año. Al gobernar, cada punto de deuda por encima del ${ELECTORAL_DEBT_THRESHOLD} % del PIB resta 0,2 puntos a tu índice electoral, tanto en la previsión como en las urnas. Estar justo en el ${ELECTORAL_DEBT_THRESHOLD} % no penaliza.`;
-      const penalty = electoralDebtPenalty(state);
-      const electoral = state.inOpposition ? 'En la oposición, tu partido no recibe este castigo electoral.' : penalty
-        ? `Con una deuda del ${number(s.debt)} % del PIB, tu ajuste es de ${pointFormat.format(-penalty)} puntos electorales.`
-        : 'Tu deuda actual no tiene penalización electoral.';
+      const penalty = liveDebtPenalty();
+      const electoral = penalty === null
+        ? 'El recuento ya está cerrado. Los cambios posteriores de deuda no alteran ese resultado.'
+        : state.inOpposition ? 'En la oposición, tu partido no recibe este castigo electoral.' : penalty
+          ? `Con una deuda del ${number(s.debt)} % del PIB, tu ajuste es de ${pointFormat.format(-penalty)} puntos electorales.`
+          : 'Tu deuda actual no tiene penalización electoral.';
       example = `${electoral} Los intereses reducen el margen para financiar servicios. Al superar el 120 % pueden surgir más ocasiones de reducir deuda; por encima del 130 % también caen la confianza y el crecimiento.`;
       break;
     }
@@ -267,16 +270,24 @@ function openMetric(key) {
   dialog.scrollTop = 0;
 }
 
+function countedElection() {
+  return state.elapsed > 0 ? state.election : null;
+}
+
+function liveDebtPenalty() {
+  return countedElection() ? null : electoralDebtPenalty(state);
+}
+
 function renderMetrics() {
   const previous = state.timeline.at(-2)?.stats || initials;
-  const debtPenalty = electoralDebtPenalty(state);
-  const penaltyText = debtPenalty ? `${pointFormat.format(-debtPenalty)} puntos electorales` :
+  const debtPenalty = liveDebtPenalty();
+  const penaltyText = debtPenalty === null ? '' : debtPenalty ? `${pointFormat.format(-debtPenalty)} puntos electorales` :
     state.inOpposition ? 'Sin castigo para tu partido' : `Sin castigo electoral (hasta ${ELECTORAL_DEBT_THRESHOLD} %)`;
   $('#metrics').innerHTML = mainMetrics.map(key => {
     const metric = METRICS[key];
     const delta = Math.round((state.stats[key] - previous[key]) * 10) / 10;
     return `<button type="button" class="metric-card" data-explain="${key}" aria-haspopup="dialog"><span class="metric-top"><span class="metric-label">${esc(metric.label)}</span><span class="metric-icon" aria-hidden="true">ⓘ</span></span><span class="metric-value">${valueLabel(key, state.stats[key])}</span><span class="metric-bottom"><span class="delta ${tone(key, delta)}">${delta > 0 ? '↗' : delta < 0 ? '↘' : '—'} ${delta ? signed(delta) + ' pp' : 'Sin variación'}</span><span>${state.elapsed ? 'último trimestre' : 'punto de partida'}</span></span>
-      ${key === 'debt' ? `<span class="debt-electoral ${debtPenalty ? 'bad' : 'neutral'}">${penaltyText}</span>` : ''}</button>`;
+      ${key === 'debt' && penaltyText ? `<span class="debt-electoral ${debtPenalty ? 'bad' : 'neutral'}">${penaltyText}</span>` : ''}</button>`;
   }).join('');
 }
 
@@ -349,8 +360,6 @@ function renderOpeningInvestiture() {
   const { yes } = tallyInvestiture(chamber, votes);
   const canGovern = yes >= LEGISLATIVE_MAJORITY;
   const coalition = canGovern ? getCabinetDemand(state, chamber) : null;
-  const previous = $('#opening-cabinet');
-  const draft = previous ? chosenCabinet(previous) : undefined;
   const atLimit = Object.keys(votes).length === GAME_MODES.medium.partners;
   const offers = chamber.filter(party => party.id !== 'player' && party.seats > 0).map(party => {
     const joined = votes[party.id] === 'yes';
@@ -366,7 +375,7 @@ function renderOpeningInvestiture() {
     <p class="simulation-note">Los acuerdos de la partida son ficticios.</p>
     <div class="investiture-parties">${offers}</div>
     <p class="investiture-tally" role="status">${yes} síes de 176 necesarios${yes < 176 ? ` · faltan ${176 - yes}` : ' · mayoría alcanzada'}</p>
-    ${canGovern ? `${coalitionCabinetNote(coalition, chamber)}<details id="opening-cabinet" class="cabinet-chooser" open><summary>Elige tus ministerios</summary>${cabinetFields(state.cabinet.ministers, coalition, draft)}</details>` : ''}
+    ${canGovern ? `${coalitionCabinetNote(coalition, chamber)}<details id="opening-cabinet" class="cabinet-chooser" open><summary>Elige tus ministerios</summary>${cabinetFields(state.cabinet.ministers, coalition, openingCabinetDraft)}</details>` : ''}
     <button class="primary-button" data-action="opening-investiture" ${canGovern ? '' : 'disabled'}>Firmar el pacto y gobernar →</button></section>`;
 }
 
@@ -554,7 +563,7 @@ function voterReference() {
 }
 
 function renderParliament() {
-  const counted = state.inOpposition && state.election;
+  const counted = countedElection();
   const forecast = counted ? null : electionForecast(state);
   const label = counted ? 'Recuento cerrado' : forecast.low >= 176 ? 'Mayoría probable' : forecast.high < 176 ? 'Requiere pactos' : 'Resultado abierto';
   const outlook = counted ? `${counted.seats}` : `${forecast.low}–${forecast.high}`;
@@ -574,9 +583,11 @@ function renderParliament() {
     ? `<strong>Reparto simulado en las últimas elecciones.</strong> Principales problemas: ${state.opposition.issues.map(id => ELECTION_ISSUES[id].toLowerCase()).join(', ')}.`
     : `<strong>Reparto de referencia.</strong> Basado en los resultados del <a href="${ELECTION_REFERENCE.url}" target="_blank" rel="noopener noreferrer">${ELECTION_REFERENCE.date} (RTVE / Interior)</a> hasta las próximas elecciones de la partida.`;
   $('#parliament-panel').innerHTML = `<div class="panel-heading"><h2>El arte de la mayoría</h2><span class="panel-kicker">CONGRESO</span></div>${hemicycle(chamber)}<p class="seat-count">${state.ownSeats} <span>/ 350 escaños propios</span></p><p class="parliament-label">${state.ownSeats >= 176 ? 'Mayoría absoluta propia' : 'Sin mayoría propia'} · ${supportSummary}</p><ul class="party-legend">${legend}</ul><p class="parliament-source">${composition}</p><details class="parliament-explainer"><summary>¿Qué significa el apoyo político?</summary><p><strong>Escaños propios:</strong> los diputados marrones de tu partido. Cambian solo en elecciones.</p><p><strong>Apoyos parlamentarios:</strong> votos disponibles para aprobar reformas y Presupuestos. Pueden incluir otros partidos o ser menores que tus escaños si falla la disciplina de voto. El juego exige 176; conseguir apoyos no cambia la composición del Congreso.</p><p><strong>Investidura:</strong> puedes formar gobierno sin 176 si consigues más síes que noes en segunda votación; abstenerse no implica apoyar todas tus reformas.</p><p><strong>Aprobación:</strong> respaldo ciudadano, no diputados. El pronóstico electoral no cambia la cámara.</p><p>Un punto = un diputado. Los ${350 - state.ownSeats} escaños ajenos se reparten por restos mayores. Tras cada elección se usa la situación de los hogares, los sectores y los problemas nacionales; el reparto y los acuerdos no predicen resultados reales.</p></details><div class="forecast"><div>${counted ? 'Resultado electoral' : 'Si hoy hubiera elecciones'}<strong>${outlook} escaños propios</strong></div><span class="forecast-badge">${label}</span></div>`;
-  const debtPenalty = electoralDebtPenalty(state);
-  if (debtPenalty) $('#parliament-panel').insertAdjacentHTML('beforeend',
-    `<p class="debt-electoral bad">La previsión incluye ${pointFormat.format(-debtPenalty)} puntos electorales por la deuda.</p>`);
+  if (!counted) {
+    const debtPenalty = electoralDebtPenalty(state);
+    if (debtPenalty) $('#parliament-panel').insertAdjacentHTML('beforeend',
+      `<p class="debt-electoral bad">La previsión incluye ${pointFormat.format(-debtPenalty)} puntos electorales por la deuda.</p>`);
+  }
   $('#parliament-panel').insertAdjacentHTML('beforeend', voterReference());
 }
 
@@ -748,6 +759,7 @@ function showView() {
 
 function commitAction(nextState, message, selection = null) {
   state = nextState;
+  openingCabinetDraft = null;
   selected = selection;
   if (chartScope !== 'current' && chartScope !== 'all' && Number(chartScope) > state.term) chartScope = 'current';
   persist();
@@ -867,6 +879,7 @@ $('#confirm-import').addEventListener('click', () => {
   storageProtected = false;
   state = pendingImport;
   pendingImport = null;
+  openingCabinetDraft = null;
   selected = null;
   chartScope = 'current';
   $('#import-save').value = '';
@@ -903,6 +916,7 @@ document.addEventListener('change', event => {
     const ministry = event.target.closest('.cabinet-ministry');
     const button = ministry.querySelector('[data-action="reshuffle"]');
     const profile = event.target.value;
+    if (event.target.closest('#opening-cabinet')) (openingCabinetDraft ??= {})[id] = profile;
     if (button) button.disabled = profile === button.dataset.current;
     ministry.querySelector('[data-minister-preview]').innerHTML = button?.disabled ? '' : ministerPreview(id, profile);
     return;
