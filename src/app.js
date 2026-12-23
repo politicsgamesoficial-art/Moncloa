@@ -461,8 +461,9 @@ function renderDecision() {
     if (state.earlyElection) $('#decision-title').insertAdjacentHTML('afterend', earlyElectionResult());
     if (won) {
       const demand = getCabinetDemand(state);
-      $('#decision-panel [data-action="next-term"]').insertAdjacentHTML('beforebegin', `<details id="term-cabinet" class="cabinet-chooser">
-        <summary>Elegir el gabinete del nuevo mandato</summary>${demand ? coalitionCabinetNote(demand) : ''}${cabinetFields(state.cabinet.ministers, demand)}</details>`);
+      const ownMajority = election.seats >= LEGISLATIVE_MAJORITY;
+      $('#decision-panel [data-action="next-term"]').insertAdjacentHTML('beforebegin', `<details id="term-cabinet" class="cabinet-chooser"${ownMajority ? ' open' : ''}>
+        <summary>${ownMajority ? 'Mayoría propia · Elige todos los ministerios' : 'Elegir el gabinete del nuevo mandato'}</summary>${demand ? coalitionCabinetNote(demand) : ''}${cabinetFields(state.cabinet.ministers, demand)}</details>`);
     }
     return;
   }
@@ -745,17 +746,18 @@ function renderModeHint() {
   const mode = GAME_MODES[$('#game-mode').value];
   const opposition = $('#game-mode').value === 'hard';
   $('#game-mode-hint').textContent = `${mode.seats} escaños propios. ${mode.description}`;
-  $('#setup-cabinet').hidden = setupMode !== 'new' || opposition;
+  const cabinet = $('#setup-cabinet');
+  const ownMajority = mode.seats >= LEGISLATIVE_MAJORITY;
+  cabinet.hidden = setupMode !== 'new' || opposition;
+  cabinet.open = ownMajority && !cabinet.hidden;
+  cabinet.querySelector('summary').textContent = ownMajority ? 'Mayoría propia · Elige todos los ministerios' : 'Elegir el gabinete';
   $('#setup-title').textContent = opposition ? 'Forma tu partido' : 'Forma tu gobierno';
   $('label[for="president-name"]').textContent = opposition ? 'Nombre del líder o la líder del partido' : 'Nombre del presidente o presidenta';
 }
 
 function resetGovernmentForm() {
   $('#setup-form').reset();
-  if (setupMode === 'new') {
-    $('#setup-cabinet').open = false;
-    $('#setup-cabinet-fields').innerHTML = cabinetFields();
-  }
+  if (setupMode === 'new') $('#setup-cabinet-fields').innerHTML = cabinetFields();
   if (setupMode === 'resume' && state.identity) {
     $('#party-name').value = state.identity.partyName;
     $('#president-name').value = state.identity.presidentName;

@@ -37,6 +37,21 @@ test('la selección de inicio afecta al pronóstico de deuda y no se pierde al r
   assert.ok(debtProjection(game).points[1].debt < debtProjection(createGame(11)).points[1].debt);
 });
 
+test('con mayoría propia se pueden nombrar los seis titulares a la vez al abrir y renovar mandato', () => {
+  const opening = Object.fromEntries(portfolios.map(portfolio => [portfolio, 'technical']));
+  const renewal = Object.fromEntries(portfolios.map(portfolio => [portfolio, 'media']));
+  let game = reload(createGame(11, 'easy', opening));
+  assert.deepEqual(Object.values(game.cabinet.ministers).map(({ profile }) => profile), Object.values(opening));
+
+  while (game.status === 'playing') {
+    game = advance({ ...game, stats: { ...game.stats, trust: 95, approval: 95, cohesion: 95 } });
+  }
+  assert.ok(game.election.seats >= 176);
+  const next = reload(nextTerm(game, renewal));
+  assert.deepEqual(Object.values(next.cabinet.ministers).map(({ profile }) => profile), Object.values(renewal));
+  assert.equal(next.stats.cohesion, game.stats.cohesion);
+});
+
 test('cada remodelación cobra cohesión una sola vez y conserva el resto del gabinete', () => {
   const game = createGame(11);
   const reshuffled = reshuffleMinister(game, 'interior', 'technical');
