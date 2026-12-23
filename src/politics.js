@@ -105,33 +105,45 @@ function rivalGovernment(rivals, opening) {
   return largest ? [largest.id] : [];
 }
 
+const rivalParties = chamber => chamber.filter(party => party.id !== 'player' && party.seats > 0);
+
+function preferredOption(options, id, preferred) {
+  const [economic, social] = BALLOT_PROFILES[id] ?? [0, 0];
+  let best;
+  let bestScore = -Infinity;
+  for (const { id: optionId, ideology } of options) {
+    const distance = (economic - (ideology?.economic ?? 0)) ** 2 + (social - (ideology?.social ?? 0)) ** 2;
+    const overlap = PROPOSAL_SUPPORT[optionId]?.some(source => source.partyId === id);
+    const score = -distance + (overlap ? 1200 : 0) + (optionId === preferred ? 800 : 0);
+    if (score <= bestScore) continue;
+    bestScore = score;
+    best = optionId;
+  }
+  return best;
+}
+
 export function parliamentaryBallot(chamber, decision, opening) {
-  const rivals = chamber.filter(party => party.id !== 'player' && party.seats > 0);
+  const rivals = rivalParties(chamber);
   const government = rivalGovernment(rivals, opening);
   const support = Object.fromEntries(decision.options.map(option => [option.id, 0]));
-  const bestOption = (id, preferred) => {
-    const [economic, social] = BALLOT_PROFILES[id] ?? [0, 0];
-    let best;
-    let bestScore = -Infinity;
-    for (const option of decision.options) {
-      const ideology = option.ideology;
-      const distance = (economic - (ideology?.economic ?? 0)) ** 2 + (social - (ideology?.social ?? 0)) ** 2;
-      const overlap = PROPOSAL_SUPPORT[option.id]?.some(source => source.partyId === id);
-      const score = -distance + (overlap ? 1200 : 0) + (option.id === preferred ? 800 : 0);
-      if (score <= bestScore) continue;
-      bestScore = score;
-      best = option.id;
-    }
-    return best;
-  };
   const leader = government[0];
-  const governmentChoice = leader ? bestOption(leader) : null;
+  const governmentChoice = leader ? preferredOption(decision.options, leader) : null;
   const votes = rivals.map(({ id, name, color, seats }) => {
-    const optionId = id === leader ? governmentChoice : bestOption(id, government.includes(id) ? governmentChoice : null);
+    const optionId = id === leader ? governmentChoice :
+      preferredOption(decision.options, id, government.includes(id) ? governmentChoice : null);
     support[optionId] += seats;
     return { id, name, color, seats, optionId };
   });
   return { government, votes, support };
+}
+
+export function proposalStances(chamber, decision, ballot) {
+  const options = decision.proposedOptions ?? decision.options;
+  const votes = ballot?.votes ?? rivalParties(chamber).map(party => ({
+    ...party, optionId: preferredOption(options, party.id),
+  }));
+  return Object.fromEntries(options.map(({ id }) =>
+    [id, votes.map(vote => ({ ...vote, supports: vote.optionId === id }))]));
 }
 
 export const ELECTION_ISSUES = Object.freeze({

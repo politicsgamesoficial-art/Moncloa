@@ -188,6 +188,31 @@ test('un pronóstico extremo nunca asigna más de 350 ni menos de cero escaños'
   }
 });
 
+test('el pronóstico de un gobierno pierde dos puntos electorales por cada diez de deuda por encima de 110', () => {
+  const government = boost(createGame(1), 60);
+  const withDebt = (game, debt) => ({ ...game, stats: { ...game.stats, debt } });
+  assert.equal(electionForecast(withDebt(government, 109.9)).vote, 60);
+  assert.equal(electionForecast(withDebt(government, 110)).vote, 60);
+  assert.equal(electionForecast(withDebt(government, 111)).vote, 59.8);
+  assert.equal(electionForecast(withDebt(government, 120)).vote, 58);
+  assert.equal(electionForecast(withDebt(government, 160)).vote, 50);
+  assert.equal(electionForecast(withDebt(boost(government, 1), 220)).vote, 0);
+  const opposition = boost(createGame(1, 'hard'), 60);
+  const turn = decide(opposition, getDecision(opposition).options[0].id);
+  assert.deepEqual(electionForecast(withDebt(turn, 160)), electionForecast(withDebt(turn, 110)));
+});
+
+test('la deuda del cierre se descuenta también del índice del recuento definitivo', () => {
+  let game = createGame(12);
+  while (game.turn < 15) game = decide(boost(game, 90), getDecision(game).options[0].id);
+  const ready = boost({ ...game, stats: { ...game.stats, debt: 151 } }, 90);
+  const counted = decide(ready, getDecision(ready).options[0].id);
+  const { approval, trust, cohesion, debt } = counted.stats;
+  assert.ok(debt > 110);
+  assert.equal(counted.election.vote, Math.round((approval * .6 + trust * .2 + cohesion * .2 - (debt - 110) * .2) * 10) / 10);
+  assert.equal(loadGame(JSON.stringify(counted)).election.vote, counted.election.vote);
+});
+
 test('el guardado conserva efectos pendientes, reformas y decisiones sin volver a aplicarlos', () => {
   let game = passReform(createGame(33), 'transparency');
   game = decide(game, 'housing-public');

@@ -12,6 +12,7 @@ import { policyTiming } from './policy-timing.js';
 
 export const TERMS = 16;
 export const LEGISLATIVE_MAJORITY = 176;
+export const ELECTORAL_DEBT_THRESHOLD = 110;
 export const MIN_EARLY_ELECTION_TURN = 4;
 export const EARLY_ELECTION_BACKLASH = Object.freeze({ approval: -4, trust: -6, cohesion: -5 });
 export const VICTORY_QUARTERS = 30 * 4;
@@ -320,9 +321,9 @@ function scandalLeakingAt(history, turn) {
   return null;
 }
 
-function publishScandal(stats, events, { title, leak }, duringCampaign, inOpposition) {
+function publishScandal(stats, events, { title, leak }, duringCampaign) {
   const trustFactor = stats.trust < SCANDAL_TRUST_THRESHOLD ? LOW_TRUST_SCANDAL_FACTOR : 1;
-  apply(stats, leak.effects, trustFactor * (duringCampaign ? 1.5 : 1), inOpposition);
+  apply(stats, leak.effects, trustFactor * (duringCampaign ? 1.5 : 1));
   events.push(`${SCANDAL_LEAK_PREFIX}«${title}». ${leak.text}${duringCampaign ? ' En plena campaña, el impacto es mayor.' : ''}`);
 }
 
@@ -373,18 +374,52 @@ export function getParliament(state) {
   return allocateParliament(state.ownSeats, state.opposition?.weights);
 }
 
-export function getCabinetDemand(state, chamber) {
-  if (state.mode !== 'medium' || state.ownSeats >= 176 || !state.election?.votes) return null;
-  let partner;
-  for (const party of chamber ?? getParliament(state)) {
-    const vote = state.election.votes[party.id];
-    if (party.seats > (partner?.seats ?? 0) && (vote === 'yes' || vote === 'abstain') && party.id !== 'player') partner = party;
+export function getCabinetDemand(state, chamber = getParliament(state)) {
+  const votes = state.election?.votes;
+  if (state.ownSeats >= LEGISLATIVE_MAJORITY || !votes) return null;
+  const partners = chamber.filter(party => party.id !== 'player' && party.seats && votes[party.id] === 'yes')
+    .sort((a, b) => b.seats - a.seats);
+  if (!partners.length) return null;
+
+  const portfolios = Object.keys(PORTFOLIOS);
+  const { yes, no } = tallyInvestiture(chamber, votes);
+  const player = { seats: state.ownSeats, count: 1 };
+  let remaining = portfolios.length - 1;
+  const members = [player, ...partners.map(({ id, seats }) => {
+    // Si este socio votara no, ¿se perdería la investidura?
+    const otherYes = yes - seats;
+    const pivotal = otherYes < LEGISLATIVE_MAJORITY && (state.elapsed === 0 || otherYes <= no + seats);
+    const count = pivotal && remaining > 0 ? 1 : 0;
+    remaining -= count;
+    return { id, seats, count };
+  })];
+  // Sainte-Laguë: los escaños de cada socio se dividen por 2n+1 al asignarle n carteras.
+  for (; remaining > 0; remaining--) {
+    let best = player;
+    for (const member of members) {
+      if (member.seats * (2 * best.count + 1) > best.seats * (2 * member.count + 1)) best = member;
+    }
+    best.count++;
   }
-  return partner ? { partyId: partner.id, portfolio: COALITION_PORTFOLIOS[partner.id] } : null;
+
+  const coalition = {};
+  const ranked = members.slice(1).filter(member => member.count > 0);
+  for (const member of ranked) {
+    const preferred = COALITION_PORTFOLIOS[member.id];
+    if (!Object.hasOwn(coalition, preferred)) {
+      coalition[preferred] = member.id;
+      member.count--;
+    }
+  }
+  for (const { id, count } of ranked) {
+    for (let i = 0; i < count; i++) coalition[portfolios.find(portfolio => !Object.hasOwn(coalition, portfolio))] = id;
+  }
+  return ranked.length ? coalition : null;
 }
 
-function cabinetConcession({ partyId, portfolio }) {
-  return `El socio ${PARTIES.find(party => party.id === partyId).name} asume la cartera de ${PORTFOLIOS[portfolio].label}.`;
+function cabinetConcessions(coalition) {
+  return Object.entries(coalition ?? {}).map(([portfolio, partyId]) =>
+    `El socio ${PARTIES.find(party => party.id === partyId).name} asume la cartera de ${PORTFOLIOS[portfolio].label}.`);
 }
 
 export function reshuffleMinister(state, portfolio, profile) {
@@ -393,7 +428,7 @@ export function reshuffleMinister(state, portfolio, profile) {
     throw new Error('Elige una cartera y un perfil válidos.');
   }
   const { cabinet, elapsed } = state;
-  if (cabinet.coalition?.portfolio === portfolio) throw new Error('El socio de gobierno controla esta cartera.');
+  if (cabinet.coalition?.[portfolio]) throw new Error('El socio de gobierno controla esta cartera.');
   if (cabinet.reshuffleTurn === elapsed) throw new Error('Solo puedes cesar a un ministro por trimestre.');
   const incumbent = cabinet.ministers[portfolio];
   if (incumbent.profile === profile) throw new Error('Elige otro perfil para sustituir al titular.');
@@ -505,6 +540,12 @@ function oppositionForecast(state, stats, elapsed, lastVote) {
   return { vote: round(seats / 3.5), seats, low: Math.max(0, seats - margin), high: Math.min(350, seats + margin) };
 }
 
+export function electoralDebtPenalty(state) {
+  if (state.inOpposition) return 0;
+  // Cada punto de deuda por encima del umbral resta 0,2 puntos de índice electoral.
+  return Math.round(Math.max(0, state.stats.debt - ELECTORAL_DEBT_THRESHOLD) * 20) / 100;
+}
+
 export function electionForecast(state) {
   if (state.inOpposition) {
     if (state.election) {
@@ -516,7 +557,7 @@ export function electionForecast(state) {
   const { approval, trust, cohesion } = state.stats;
   const campaign = state.covertCampaign;
   const bonus = activeCampaignQuarters(campaign, state.elapsed) ? campaignBonus(campaign.uses) : 0;
-  const vote = round(clamp(approval * .6 + trust * .2 + cohesion * .2 + bonus, 0, 100));
+  const vote = round(clamp(approval * .6 + trust * .2 + cohesion * .2 + bonus - electoralDebtPenalty(state), 0, 100));
   const seats = clamp(Math.round(vote * 3.5), 0, 350);
   return { vote, seats, low: Math.max(0, seats - 16), high: Math.min(350, seats + 16) };
 }
@@ -566,7 +607,7 @@ export function decide(state, optionId) {
   const turn = state.turn + 1;
   const electionAt = electionDeadline(state);
   const early = state.earlyElection;
-  const scandalLeakDue = option?.risksLeak && random(state.seed + Math.imul(elapsed, 0x85ebca6b)).value < decision.leak.chance
+  const scandalLeakDue = !inOpposition && option?.risksLeak && random(state.seed + Math.imul(elapsed, 0x85ebca6b)).value < decision.leak.chance
     ? leakDueFrom(elapsed, electionAt) : undefined;
   const oldPrices = priceLevel(state.elapsed, state.simulationSince);
   const prices = priceLevel(elapsed, state.simulationSince);
@@ -599,7 +640,7 @@ export function decide(state, optionId) {
     mergeGroupEffects(groupEffects, project.groupEffects);
   };
   let cabinet = state.cabinet;
-  const cabinetImpact = quarterlyCabinetImpact(cabinet);
+  const cabinetImpact = !inOpposition && quarterlyCabinetImpact(cabinet);
   if (cabinetImpact) {
     applyQuarterImpact(cabinetImpact);
     breakdown.cabinet = difference(before, stats);
@@ -653,36 +694,38 @@ export function decide(state, optionId) {
       events.push('Una interrupción de la red eléctrica obliga a parar líneas de producción. Caen la actividad industrial y la aprobación.');
     }
   }
-  const exposed = scandalLeakingAt(state.history, elapsed);
-  if (exposed) {
-    const incident = scandalById.get(exposed.decisionId);
-    publishScandal(stats, events, incident, Boolean(early), inOpposition);
-    const implicated = implicateMinister(cabinet, incident.portfolio, exposed.turn, incident.title);
-    if (implicated !== cabinet) {
-      events.push(`El titular de ${PORTFOLIOS[incident.portfolio].label} queda salpicado y desgastará al Gobierno mientras siga en el cargo.`);
-      cabinet = implicated;
-    }
-  }
   let covertCampaign = state.covertCampaign;
-  // La revisión es determinista y se hace antes del recuento, incluso si se autoriza en T16.
-  if (covertCampaign && elapsed === campaignReviewAt(covertCampaign) &&
-      random(state.seed + Math.imul(elapsed, 0x27d4eb2d)).value < campaignLeakChance(covertCampaign.uses)) {
-    publishScandal(stats, events, COVERT_CAMPAIGN_SCANDAL, elapsed >= electionAt - 1, inOpposition);
-    covertCampaign = { ...covertCampaign, exposed: true };
-  }
-  if (elapsed % 4 === 0) {
-    const portfolio = mediaLeakPortfolio(cabinet, random(state.seed + Math.imul(elapsed, 0x165667b1)).value);
-    if (portfolio && !events.some(isPublicLeak) && !hadScandalThisYear(state.history, elapsed)) {
-      const area = PORTFOLIOS[portfolio].label;
-      const title = `Contratos de imagen en ${area}`;
-      publishScandal(stats, events, {
-        title,
-        leak: {
-          text: `Una auditoría revela pagos sin justificar en la campaña de imagen del ministerio. El titular de ${area} queda salpicado.`,
-          effects: { approval: -3, trust: -2, cohesion: -1 },
-        },
-      }, Boolean(early), inOpposition);
-      cabinet = implicateMinister(cabinet, portfolio, elapsed, title);
+  if (!inOpposition) {
+    const exposed = scandalLeakingAt(state.history, elapsed);
+    if (exposed) {
+      const incident = scandalById.get(exposed.decisionId);
+      publishScandal(stats, events, incident, Boolean(early));
+      const implicated = implicateMinister(cabinet, incident.portfolio, exposed.turn, incident.title);
+      if (implicated !== cabinet) {
+        events.push(`El titular de ${PORTFOLIOS[incident.portfolio].label} queda salpicado y desgastará al Gobierno mientras siga en el cargo.`);
+        cabinet = implicated;
+      }
+    }
+    // La revisión es determinista y se hace antes del recuento, incluso si se autoriza en T16.
+    if (covertCampaign && elapsed === campaignReviewAt(covertCampaign) &&
+        random(state.seed + Math.imul(elapsed, 0x27d4eb2d)).value < campaignLeakChance(covertCampaign.uses)) {
+      publishScandal(stats, events, COVERT_CAMPAIGN_SCANDAL, elapsed >= electionAt - 1);
+      covertCampaign = { ...covertCampaign, exposed: true };
+    }
+    if (elapsed % 4 === 0 && !events.some(isPublicLeak) && !hadScandalThisYear(state.history, elapsed)) {
+      const portfolio = mediaLeakPortfolio(cabinet, random(state.seed + Math.imul(elapsed, 0x165667b1)).value);
+      if (portfolio) {
+        const area = PORTFOLIOS[portfolio].label;
+        const title = `Contratos de imagen en ${area}`;
+        publishScandal(stats, events, {
+          title,
+          leak: {
+            text: `Una auditoría revela pagos sin justificar en la campaña de imagen del ministerio. El titular de ${area} queda salpicado.`,
+            effects: { approval: -3, trust: -2, cohesion: -1 },
+          },
+        }, Boolean(early));
+        cabinet = implicateMinister(cabinet, portfolio, elapsed, title);
+      }
     }
   }
   breakdown.event = difference(before, stats);
@@ -783,7 +826,7 @@ export function setInvestitureVote(state, partyId, vote) {
   return { ...state, election: { ...state.election, votes } };
 }
 
-export function resolveInvestiture(state) {
+export function resolveInvestiture(state, profiles) {
   if (state.status !== 'investiture') throw new Error('No hay una investidura pendiente.');
   if (state.elapsed === 0) {
     const { yes } = tallyInvestiture(getParliament(state), state.election.votes);
@@ -793,8 +836,8 @@ export function resolveInvestiture(state) {
     const coalition = getCabinetDemand(state);
     return {
       ...state, status: 'playing', election: null, stats, timeline: [{ ...state.timeline[0], stats }],
-      cabinet: formCabinet({ previous: state.cabinet, coalition }),
-      quarterNotes: [`Investidura inicial: ${yes} diputados la respaldan. El pacto compromete 176 apoyos para las cuentas.`, cabinetConcession(coalition)],
+      cabinet: formCabinet({ profiles, previous: state.cabinet, coalition }),
+      quarterNotes: [`Investidura inicial: ${yes} diputados la respaldan. El pacto compromete 176 apoyos para las cuentas.`, ...cabinetConcessions(coalition)],
     };
   }
   const chamber = getParliament(state);
@@ -840,7 +883,7 @@ export function nextTerm(state, profiles) {
   const starts = state.termStarts ?? (state.earlyElection
     ? Array.from({ length: state.term }, (_, index) => index * TERMS) : null);
   return { ...state, seed, deck, stats, timeline, cabinet, inOpposition, term: state.term + 1, turn: 0, status: 'playing',
-    election: null, reformUsed: false, quarterNotes: coalition ? [cabinetConcession(coalition)] : [],
+    election: null, reformUsed: false, quarterNotes: cabinetConcessions(coalition),
     ...(starts && { termStarts: [...starts, state.elapsed] }),
     ...(state.earlyElection && { earlyElection: null }) };
 }
@@ -853,7 +896,7 @@ export function debtProjection(state) {
   const currentEnd = electionDeadline(state);
   const nextEnd = currentEnd + TERMS;
   const points = [{ turn: state.elapsed, debt: stats.debt }];
-  const cabinetImpact = quarterlyCabinetImpact(state.cabinet);
+  const cabinetImpact = !state.inOpposition && quarterlyCabinetImpact(state.cabinet);
   for (let turn = state.elapsed + 1; turn <= nextEnd; turn++) {
     // El gabinete en funciones pesa antes de los proyectos que vencen en el trimestre.
     for (let index = cabinetImpact ? -1 : 0; index < state.projects.length; index++) {
@@ -1138,7 +1181,15 @@ function readGame(raw) {
   if (state.inOpposition === undefined) state.inOpposition = false;
   if (typeof state.inOpposition !== 'boolean' || (state.inOpposition && state.mode !== 'hard')) return null;
   if (state.cabinet === undefined) state.cabinet = formCabinet();
-  if (!validCabinet(state.cabinet, state.elapsed, state.mode, state.status)) return null;
+  const savedCoalition = state.cabinet?.coalition;
+  if (savedCoalition && state.term === 1 && state.mode !== 'medium') return null;
+  if (record(savedCoalition) && Object.hasOwn(savedCoalition, 'partyId')) {
+    const { partyId, portfolio } = savedCoalition;
+    if (typeof partyId !== 'string' || typeof portfolio !== 'string' || !Object.hasOwn(COALITION_PORTFOLIOS, partyId) ||
+        COALITION_PORTFOLIOS[partyId] !== portfolio || Object.keys(savedCoalition).length !== 2) return null;
+    state.cabinet.coalition = { [portfolio]: partyId };
+  }
+  if (!validCabinet(state.cabinet, state.elapsed, state.inOpposition, state.status)) return null;
   if (!Array.isArray(state.history) || state.history.length !== state.elapsed || !state.history.every(validHistory)) return null;
   if (!Array.isArray(state.timeline) || state.timeline.length !== state.elapsed + 1 || !state.timeline.every((item, index) => record(item) && item.turn === index && validStats(item.stats) && (item.groups === undefined || validGroups(item.groups)))) return null;
   if (!validOpposition(state.opposition, completedLegislatures(state)) || !validSectors(state) ||

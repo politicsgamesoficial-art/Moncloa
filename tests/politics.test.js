@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allocateParliament, tallyInvestiture, redistributeBudget, INITIAL_BUDGET, governmentProfile, PARTIES, ELECTION_ISSUES, simulateOpposition, proposalSupportFor, investiturePlan, fundInvestitureBudget, parliamentaryBallot } from '../src/politics.js';
+import { allocateParliament, tallyInvestiture, redistributeBudget, INITIAL_BUDGET, governmentProfile, PARTIES, ELECTION_ISSUES, simulateOpposition, proposalSupportFor, investiturePlan, fundInvestitureBudget, parliamentaryBallot, proposalStances } from '../src/politics.js';
 import { DECISIONS } from '../src/content.js';
 
 // Detect lost/duplicated seats and rounding that gives the player somebody else's seats.
@@ -109,6 +109,24 @@ test('la coalición inicial coincide en una rebaja fiscal pero puede dividirse e
   assert.equal(choice(tax, 'vox'), 'tax-cut');
   const defense = parliamentaryBallot(chamber, DECISIONS.find(item => item.id === 'defense'), true);
   assert.notEqual(choice(defense, 'pp'), choice(defense, 'vox'));
+});
+
+test('las posturas por opción distinguen apoyos y rechazos sin depender de fuentes documentales', () => {
+  const chamber = [
+    { id: 'pp', name: 'PP', seats: 90 },
+    { id: 'psoe', name: 'PSOE', seats: 80 },
+    { id: 'vox', name: 'VOX', seats: 0 },
+    { id: 'player', name: 'Tu partido', seats: 180 },
+  ];
+  const decision = { options: [
+    { id: 'market', ideology: { economic: 35, social: -5 } },
+    { id: 'social', ideology: { economic: -25, social: 30 } },
+  ] };
+  for (const ballot of [null, parliamentaryBallot(chamber, decision, false)]) {
+    const stances = proposalStances(chamber, decision, ballot);
+    assert.deepEqual(stances.market.map(({ id, supports }) => [id, supports]), [['pp', true], ['psoe', false]]);
+    assert.deepEqual(stances.social.map(({ id, supports }) => [id, supports]), [['pp', false], ['psoe', true]]);
+  }
 });
 
 test('tras elecciones puede formarse otro gobierno cuando PP y Vox pierden la mayoría', () => {
