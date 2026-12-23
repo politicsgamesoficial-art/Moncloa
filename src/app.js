@@ -1,6 +1,6 @@
 import { MEDIA_LEAK_CHANCE, MINISTER_PROFILES, PORTFOLIOS, RESHUFFLE_COST, SCANDAL_DRAG } from './cabinet.js';
 import { getCabinetDemand, reshuffleMinister } from './engine.js';
-import { callEarlyElection, canCallEarlyElection, completedLegislatures, EARLY_ELECTION_BACKLASH, electionDeadline, getVictorySummary, legislatureStart, LEGISLATIVE_MAJORITY, MIN_EARLY_ELECTION_TURN, TERMS, VICTORY_QUARTERS } from './engine.js';
+import { callEarlyElection, canCallEarlyElection, completedLegislatures, EARLY_ELECTION_BACKLASH, electionDeadline, ELECTORAL_DEBT_THRESHOLD, electoralDebtPenalty, getVictorySummary, legislatureStart, LEGISLATIVE_MAJORITY, MIN_EARLY_ELECTION_TURN, TERMS, VICTORY_QUARTERS } from './engine.js';
 import { DECISIONS, GAME_MODES, METRICS, REFORMS } from './content.js';
 import { authorizeCovertCampaign, covertCampaignOffer } from './engine.js';
 import { nameGovernment, getDecision, getParliament, decide, passReform, nextTerm, electionForecast, loadGame, growthImpact, getInvestiturePlan, setInvestitureVote, resolveInvestiture, foreignOutlook, gridRisk } from './engine.js';
@@ -207,7 +207,7 @@ function metricExplanation(key) {
     case 'approval': {
       definition = 'Es el porcentaje de la población simulada que respalda al Gobierno. No equivale al porcentaje de voto.';
       const forecast = electionForecast(state);
-      example = state.inOpposition ? `La estimación central es de ${forecast.seats} escaños. Parte de tus escaños actuales y evoluciona gradualmente por trimestre; no es un resultado garantizado.` : `Tu aprobación es del ${number(s.approval)} %. Junto con la confianza institucional (${number(s.trust)}/100), la cohesión social (${number(s.cohesion)}/100) y los efectos de campaña vigentes, da una estimación de ${forecast.seats} escaños para tu bloque. No es un resultado electoral garantizado.`;
+      example = state.inOpposition ? `La estimación central es de ${forecast.seats} escaños. Parte de tus escaños actuales y evoluciona gradualmente por trimestre; no es un resultado garantizado.` : `Tu aprobación es del ${number(s.approval)} %. La previsión también incorpora la confianza institucional, la cohesión social, la campaña y la penalización por deuda. La estimación central es de ${forecast.seats} escaños. No es un resultado garantizado.`;
       break;
     }
     case 'growth':
@@ -216,10 +216,15 @@ function metricExplanation(key) {
       definition = 'Es el porcentaje de la población activa que busca trabajo y no lo encuentra. No incluye a quienes no buscan empleo.';
       example = `Con un paro del ${number(s.unemployment)} %, aproximadamente ${Math.round(s.unemployment * 10)} de cada 1.000 personas activas buscan empleo. En el juego, si el paro supera el 15 % o el PIB cae, la aprobación pierde 1,2 puntos ese trimestre. Con tu paro y tu crecimiento (${number(s.growth)} %), esa penalización ${s.unemployment > 15 || s.growth < 0 ? 'se activaría' : 'no se activaría'} si los valores se mantuvieran.`;
       break;
-    case 'debt':
-      definition = 'Compara la deuda pública acumulada con lo que produce el país en un año. No es el gasto del trimestre ni una deuda individual.';
-      example = `Por cada 100 € de producción anual en tu partida, el Estado debe ${number(s.debt)} €. Los intereses reducen el margen que queda para financiar los servicios. Al superar el 120 % pueden surgir más ocasiones de reducir la deuda; por encima del 130 %, el juego también resta confianza y crecimiento.`;
+    case 'debt': {
+      definition = `Compara la deuda pública con la producción de un año. Al gobernar, cada punto de deuda por encima del ${ELECTORAL_DEBT_THRESHOLD} % del PIB resta 0,2 puntos a tu índice electoral, tanto en la previsión como en las urnas. Estar justo en el ${ELECTORAL_DEBT_THRESHOLD} % no penaliza.`;
+      const penalty = electoralDebtPenalty(state);
+      const electoral = state.inOpposition ? 'En la oposición, tu partido no recibe este castigo electoral.' : penalty
+        ? `Con una deuda del ${number(s.debt)} % del PIB, tu ajuste es de ${pointFormat.format(-penalty)} puntos electorales.`
+        : 'Tu deuda actual no tiene penalización electoral.';
+      example = `${electoral} Los intereses reducen el margen para financiar servicios. Al superar el 120 % pueden surgir más ocasiones de reducir deuda; por encima del 130 % también caen la confianza y el crecimiento.`;
       break;
+    }
     case 'services': {
       definition = 'Este índice resume la capacidad de la sanidad, la educación y la protección social. Los intereses y las pensiones adicionales reducen el margen que queda para financiarlas.';
       const { fundedServices, servicesFunding } = currentGrowthImpact();
@@ -264,10 +269,14 @@ function openMetric(key) {
 
 function renderMetrics() {
   const previous = state.timeline.at(-2)?.stats || initials;
+  const debtPenalty = electoralDebtPenalty(state);
+  const penaltyText = debtPenalty ? `${pointFormat.format(-debtPenalty)} puntos electorales` :
+    state.inOpposition ? 'Sin castigo para tu partido' : `Sin castigo electoral (hasta ${ELECTORAL_DEBT_THRESHOLD} %)`;
   $('#metrics').innerHTML = mainMetrics.map(key => {
     const metric = METRICS[key];
     const delta = Math.round((state.stats[key] - previous[key]) * 10) / 10;
-    return `<button type="button" class="metric-card" data-explain="${key}" aria-haspopup="dialog"><span class="metric-top"><span class="metric-label">${esc(metric.label)}</span><span class="metric-icon" aria-hidden="true">ⓘ</span></span><span class="metric-value">${valueLabel(key, state.stats[key])}</span><span class="metric-bottom"><span class="delta ${tone(key, delta)}">${delta > 0 ? '↗' : delta < 0 ? '↘' : '—'} ${delta ? signed(delta) + ' pp' : 'Sin variación'}</span><span>${state.elapsed ? 'último trimestre' : 'punto de partida'}</span></span></button>`;
+    return `<button type="button" class="metric-card" data-explain="${key}" aria-haspopup="dialog"><span class="metric-top"><span class="metric-label">${esc(metric.label)}</span><span class="metric-icon" aria-hidden="true">ⓘ</span></span><span class="metric-value">${valueLabel(key, state.stats[key])}</span><span class="metric-bottom"><span class="delta ${tone(key, delta)}">${delta > 0 ? '↗' : delta < 0 ? '↘' : '—'} ${delta ? signed(delta) + ' pp' : 'Sin variación'}</span><span>${state.elapsed ? 'último trimestre' : 'punto de partida'}</span></span>
+      ${key === 'debt' ? `<span class="debt-electoral ${debtPenalty ? 'bad' : 'neutral'}">${penaltyText}</span>` : ''}</button>`;
   }).join('');
 }
 
@@ -565,6 +574,9 @@ function renderParliament() {
     ? `<strong>Reparto simulado en las últimas elecciones.</strong> Principales problemas: ${state.opposition.issues.map(id => ELECTION_ISSUES[id].toLowerCase()).join(', ')}.`
     : `<strong>Reparto de referencia.</strong> Basado en los resultados del <a href="${ELECTION_REFERENCE.url}" target="_blank" rel="noopener noreferrer">${ELECTION_REFERENCE.date} (RTVE / Interior)</a> hasta las próximas elecciones de la partida.`;
   $('#parliament-panel').innerHTML = `<div class="panel-heading"><h2>El arte de la mayoría</h2><span class="panel-kicker">CONGRESO</span></div>${hemicycle(chamber)}<p class="seat-count">${state.ownSeats} <span>/ 350 escaños propios</span></p><p class="parliament-label">${state.ownSeats >= 176 ? 'Mayoría absoluta propia' : 'Sin mayoría propia'} · ${supportSummary}</p><ul class="party-legend">${legend}</ul><p class="parliament-source">${composition}</p><details class="parliament-explainer"><summary>¿Qué significa el apoyo político?</summary><p><strong>Escaños propios:</strong> los diputados marrones de tu partido. Cambian solo en elecciones.</p><p><strong>Apoyos parlamentarios:</strong> votos disponibles para aprobar reformas y Presupuestos. Pueden incluir otros partidos o ser menores que tus escaños si falla la disciplina de voto. El juego exige 176; conseguir apoyos no cambia la composición del Congreso.</p><p><strong>Investidura:</strong> puedes formar gobierno sin 176 si consigues más síes que noes en segunda votación; abstenerse no implica apoyar todas tus reformas.</p><p><strong>Aprobación:</strong> respaldo ciudadano, no diputados. El pronóstico electoral no cambia la cámara.</p><p>Un punto = un diputado. Los ${350 - state.ownSeats} escaños ajenos se reparten por restos mayores. Tras cada elección se usa la situación de los hogares, los sectores y los problemas nacionales; el reparto y los acuerdos no predicen resultados reales.</p></details><div class="forecast"><div>${counted ? 'Resultado electoral' : 'Si hoy hubiera elecciones'}<strong>${outlook} escaños propios</strong></div><span class="forecast-badge">${label}</span></div>`;
+  const debtPenalty = electoralDebtPenalty(state);
+  if (debtPenalty) $('#parliament-panel').insertAdjacentHTML('beforeend',
+    `<p class="debt-electoral bad">La previsión incluye ${pointFormat.format(-debtPenalty)} puntos electorales por la deuda.</p>`);
   $('#parliament-panel').insertAdjacentHTML('beforeend', voterReference());
 }
 

@@ -12,6 +12,7 @@ import { policyTiming } from './policy-timing.js';
 
 export const TERMS = 16;
 export const LEGISLATIVE_MAJORITY = 176;
+export const ELECTORAL_DEBT_THRESHOLD = 110;
 export const MIN_EARLY_ELECTION_TURN = 4;
 export const EARLY_ELECTION_BACKLASH = Object.freeze({ approval: -4, trust: -6, cohesion: -5 });
 export const VICTORY_QUARTERS = 30 * 4;
@@ -539,6 +540,12 @@ function oppositionForecast(state, stats, elapsed, lastVote) {
   return { vote: round(seats / 3.5), seats, low: Math.max(0, seats - margin), high: Math.min(350, seats + margin) };
 }
 
+export function electoralDebtPenalty(state) {
+  if (state.inOpposition) return 0;
+  // Cada punto de deuda por encima del umbral resta 0,2 puntos de índice electoral.
+  return Math.round(Math.max(0, state.stats.debt - ELECTORAL_DEBT_THRESHOLD) * 20) / 100;
+}
+
 export function electionForecast(state) {
   if (state.inOpposition) {
     if (state.election) {
@@ -550,7 +557,7 @@ export function electionForecast(state) {
   const { approval, trust, cohesion } = state.stats;
   const campaign = state.covertCampaign;
   const bonus = activeCampaignQuarters(campaign, state.elapsed) ? campaignBonus(campaign.uses) : 0;
-  const vote = round(clamp(approval * .6 + trust * .2 + cohesion * .2 + bonus, 0, 100));
+  const vote = round(clamp(approval * .6 + trust * .2 + cohesion * .2 + bonus - electoralDebtPenalty(state), 0, 100));
   const seats = clamp(Math.round(vote * 3.5), 0, 350);
   return { vote, seats, low: Math.max(0, seats - 16), high: Math.min(350, seats + 16) };
 }

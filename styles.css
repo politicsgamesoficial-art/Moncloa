@@ -63,6 +63,7 @@ dialog{background:var(--panel);color:var(--text);border:1px solid #46515a;border
 .source-link,.parliament-source a{color:var(--yellow);text-decoration:underline}
 .parliament-source{color:var(--muted);font-size:11px;margin:12px 0}
 .parliament-source strong{color:var(--text)}
+.debt-electoral{display:block;margin-top:8px;font-size:12px;line-height:1.35}
 .sectors-panel{grid-column:1/-1}
 .sector-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:10px;margin:12px 0 0}
 .sector-item{border:1px solid var(--border);border-radius:8px;padding:10px 12px}
