@@ -320,9 +320,9 @@ function scandalLeakingAt(history, turn) {
   return null;
 }
 
-function publishScandal(stats, events, { title, leak }, duringCampaign, inOpposition) {
+function publishScandal(stats, events, { title, leak }, duringCampaign) {
   const trustFactor = stats.trust < SCANDAL_TRUST_THRESHOLD ? LOW_TRUST_SCANDAL_FACTOR : 1;
-  apply(stats, leak.effects, trustFactor * (duringCampaign ? 1.5 : 1), inOpposition);
+  apply(stats, leak.effects, trustFactor * (duringCampaign ? 1.5 : 1));
   events.push(`${SCANDAL_LEAK_PREFIX}«${title}». ${leak.text}${duringCampaign ? ' En plena campaña, el impacto es mayor.' : ''}`);
 }
 
@@ -600,7 +600,7 @@ export function decide(state, optionId) {
   const turn = state.turn + 1;
   const electionAt = electionDeadline(state);
   const early = state.earlyElection;
-  const scandalLeakDue = option?.risksLeak && random(state.seed + Math.imul(elapsed, 0x85ebca6b)).value < decision.leak.chance
+  const scandalLeakDue = !inOpposition && option?.risksLeak && random(state.seed + Math.imul(elapsed, 0x85ebca6b)).value < decision.leak.chance
     ? leakDueFrom(elapsed, electionAt) : undefined;
   const oldPrices = priceLevel(state.elapsed, state.simulationSince);
   const prices = priceLevel(elapsed, state.simulationSince);
@@ -633,7 +633,7 @@ export function decide(state, optionId) {
     mergeGroupEffects(groupEffects, project.groupEffects);
   };
   let cabinet = state.cabinet;
-  const cabinetImpact = quarterlyCabinetImpact(cabinet);
+  const cabinetImpact = !inOpposition && quarterlyCabinetImpact(cabinet);
   if (cabinetImpact) {
     applyQuarterImpact(cabinetImpact);
     breakdown.cabinet = difference(before, stats);
@@ -687,36 +687,38 @@ export function decide(state, optionId) {
       events.push('Una interrupción de la red eléctrica obliga a parar líneas de producción. Caen la actividad industrial y la aprobación.');
     }
   }
-  const exposed = scandalLeakingAt(state.history, elapsed);
-  if (exposed) {
-    const incident = scandalById.get(exposed.decisionId);
-    publishScandal(stats, events, incident, Boolean(early), inOpposition);
-    const implicated = implicateMinister(cabinet, incident.portfolio, exposed.turn, incident.title);
-    if (implicated !== cabinet) {
-      events.push(`El titular de ${PORTFOLIOS[incident.portfolio].label} queda salpicado y desgastará al Gobierno mientras siga en el cargo.`);
-      cabinet = implicated;
-    }
-  }
   let covertCampaign = state.covertCampaign;
-  // La revisión es determinista y se hace antes del recuento, incluso si se autoriza en T16.
-  if (covertCampaign && elapsed === campaignReviewAt(covertCampaign) &&
-      random(state.seed + Math.imul(elapsed, 0x27d4eb2d)).value < campaignLeakChance(covertCampaign.uses)) {
-    publishScandal(stats, events, COVERT_CAMPAIGN_SCANDAL, elapsed >= electionAt - 1, inOpposition);
-    covertCampaign = { ...covertCampaign, exposed: true };
-  }
-  if (elapsed % 4 === 0) {
-    const portfolio = mediaLeakPortfolio(cabinet, random(state.seed + Math.imul(elapsed, 0x165667b1)).value);
-    if (portfolio && !events.some(isPublicLeak) && !hadScandalThisYear(state.history, elapsed)) {
-      const area = PORTFOLIOS[portfolio].label;
-      const title = `Contratos de imagen en ${area}`;
-      publishScandal(stats, events, {
-        title,
-        leak: {
-          text: `Una auditoría revela pagos sin justificar en la campaña de imagen del ministerio. El titular de ${area} queda salpicado.`,
-          effects: { approval: -3, trust: -2, cohesion: -1 },
-        },
-      }, Boolean(early), inOpposition);
-      cabinet = implicateMinister(cabinet, portfolio, elapsed, title);
+  if (!inOpposition) {
+    const exposed = scandalLeakingAt(state.history, elapsed);
+    if (exposed) {
+      const incident = scandalById.get(exposed.decisionId);
+      publishScandal(stats, events, incident, Boolean(early));
+      const implicated = implicateMinister(cabinet, incident.portfolio, exposed.turn, incident.title);
+      if (implicated !== cabinet) {
+        events.push(`El titular de ${PORTFOLIOS[incident.portfolio].label} queda salpicado y desgastará al Gobierno mientras siga en el cargo.`);
+        cabinet = implicated;
+      }
+    }
+    // La revisión es determinista y se hace antes del recuento, incluso si se autoriza en T16.
+    if (covertCampaign && elapsed === campaignReviewAt(covertCampaign) &&
+        random(state.seed + Math.imul(elapsed, 0x27d4eb2d)).value < campaignLeakChance(covertCampaign.uses)) {
+      publishScandal(stats, events, COVERT_CAMPAIGN_SCANDAL, elapsed >= electionAt - 1);
+      covertCampaign = { ...covertCampaign, exposed: true };
+    }
+    if (elapsed % 4 === 0 && !events.some(isPublicLeak) && !hadScandalThisYear(state.history, elapsed)) {
+      const portfolio = mediaLeakPortfolio(cabinet, random(state.seed + Math.imul(elapsed, 0x165667b1)).value);
+      if (portfolio) {
+        const area = PORTFOLIOS[portfolio].label;
+        const title = `Contratos de imagen en ${area}`;
+        publishScandal(stats, events, {
+          title,
+          leak: {
+            text: `Una auditoría revela pagos sin justificar en la campaña de imagen del ministerio. El titular de ${area} queda salpicado.`,
+            effects: { approval: -3, trust: -2, cohesion: -1 },
+          },
+        }, Boolean(early));
+        cabinet = implicateMinister(cabinet, portfolio, elapsed, title);
+      }
     }
   }
   breakdown.event = difference(before, stats);
@@ -887,7 +889,7 @@ export function debtProjection(state) {
   const currentEnd = electionDeadline(state);
   const nextEnd = currentEnd + TERMS;
   const points = [{ turn: state.elapsed, debt: stats.debt }];
-  const cabinetImpact = quarterlyCabinetImpact(state.cabinet);
+  const cabinetImpact = !state.inOpposition && quarterlyCabinetImpact(state.cabinet);
   for (let turn = state.elapsed + 1; turn <= nextEnd; turn++) {
     // El gabinete en funciones pesa antes de los proyectos que vencen en el trimestre.
     for (let index = cabinetImpact ? -1 : 0; index < state.projects.length; index++) {

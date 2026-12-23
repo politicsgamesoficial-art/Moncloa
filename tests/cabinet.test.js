@@ -66,12 +66,17 @@ test('cada remodelación cobra cohesión una sola vez y conserva el resto del ga
 });
 
 test('un mediático puede quedar salpicado, pierde aprobación mientras siga y cesarlo corta el desgaste', () => {
-  let leaked;
+  let leaked, before;
   for (let seed = 1; seed <= 96 && !leaked; seed++) {
-    const after = advance(createGame(seed, 'easy', { health: 'media' }), 4);
+    before = advance(createGame(seed, 'easy', { health: 'media' }), 3);
+    const after = advance(before);
     if (after.cabinet.ministers.health.scandal) leaked = reload(after);
   }
   assert.ok(leaked);
+  const opposition = advance(reload({ ...before, mode: 'hard', inOpposition: true }));
+  assert.equal(opposition.cabinet.ministers.health.scandal, null);
+  assert.equal(opposition.history.at(-1).breakdown.cabinet, undefined);
+  assert.ok(!opposition.history.at(-1).events.some(event => event.startsWith('Filtración:')));
   assert.match(leaked.history[3].events.join('\n'), /Filtración: «.*Sanidad/);
   assert.equal(advance(leaked).history[4].breakdown.cabinet.approval, -1.1);
   assert.equal(advance(leaked, 6).history[5].breakdown.cabinet.approval, -1.1);

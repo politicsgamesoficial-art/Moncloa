@@ -93,6 +93,14 @@ test('al destaparse se pierde el margen y el legado registra un golpe único a l
   assert.deepEqual(advance(lowTrust).history.at(-1).breakdown.event, { approval: -13.5, cohesion: -9, trust: -18 });
 });
 
+test('una revisión pendiente no destapa la operación en un turno de oposición', () => {
+  const { before } = findOutcome(0, 2, true);
+  const after = advance(reload({ ...before, mode: 'hard', inOpposition: true }));
+  assert.equal(leaks(after).length, 0);
+  assert.equal(after.covertCampaign.exposed, false);
+  assert.ok(after.history.at(-1).ballot);
+});
+
 test('la misma filtración es más grave en los dos últimos trimestres', () => {
   const { before } = findOutcome(13, 15, true);
   const campaign = advance({ ...before, stats: { ...before.stats, approval: 80, trust: 80, cohesion: 80 } });

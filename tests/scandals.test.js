@@ -131,6 +131,21 @@ test('una filtración tardía sobrevive a guardado y reelección y no habilita o
   assert.equal(advanceTo(after, 20).history.filter(leakHeadline).length, 1);
 });
 
+test('en la oposición no aparecen preguntas ni filtraciones de corrupción, aunque quede un caso previo', () => {
+  const [before] = findCaseAt(7);
+  const opposition = game => ({ ...game, mode: 'hard', inOpposition: true });
+  const ballot = getDecision(reload(opposition(before)));
+  assert.equal(ballot.id, before.deck[before.turn]);
+  assert.ok(ballot.ballot);
+
+  const covered = coverAt(11, true);
+  const due = covered.history.at(-1).scandalLeakDue;
+  const after = advanceTo(reload(opposition(covered)), due);
+  assert.ok(after.history.at(-1).ballot);
+  assert.equal(after.history.some(leakHeadline), false);
+  assert.equal(after.cabinet.ministers.health.scandal, null);
+});
+
 test('encubrir puede comprar tiempo sin que llegue a publicarse otra prueba', () => {
   const covered = coverAt(7, false);
   const after = advanceTo(reload(covered), 12);
