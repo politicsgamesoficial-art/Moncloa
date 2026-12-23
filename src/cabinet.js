@@ -44,22 +44,26 @@ export function formCabinet({ profiles = {}, elapsed = 0, previous = null, coali
   const ministers = {};
   for (const id of portfolioIds) {
     const incumbent = previous?.ministers[id];
-    const ceded = coalition?.portfolio === id;
-    const profile = ceded ? 'loyal' : profiles[id] ?? incumbent?.profile ?? 'loyal';
+    const owner = coalition?.[id];
+    const profile = owner ? 'loyal' : profiles[id] ?? incumbent?.profile ?? 'loyal';
     if (!validProfile(profile)) throw new Error(`Perfil ministerial inválido para ${PORTFOLIOS[id].label}.`);
-    const changesHands = ceded && (previous?.coalition?.partyId !== coalition.partyId || previous.coalition.portfolio !== id);
+    const changesHands = previous?.coalition?.[id] !== owner;
     ministers[id] = incumbent?.profile === profile && !changesHands ? incumbent : newMinister(profile, elapsed);
   }
   return { ministers, coalition, reshuffleTurn: previous?.reshuffleTurn ?? null };
 }
 
-export function validCabinet(cabinet, elapsed, mode, status) {
+export function validCabinet(cabinet, elapsed, inOpposition, status) {
   if (!isRecord(cabinet) || !isRecord(cabinet.ministers) || Object.keys(cabinet.ministers).length !== portfolioIds.length ||
       (cabinet.reshuffleTurn !== null && !validTurn(cabinet.reshuffleTurn, elapsed))) return false;
   const { coalition } = cabinet;
-  if (coalition !== null && (mode !== 'medium' || (elapsed === 0 && status === 'investiture') || !isRecord(coalition) ||
-      typeof coalition.partyId !== 'string' || !Object.hasOwn(COALITION_PORTFOLIOS, coalition.partyId) ||
-      COALITION_PORTFOLIOS[coalition.partyId] !== coalition.portfolio || cabinet.ministers[coalition.portfolio]?.profile !== 'loyal')) return false;
+  if (coalition !== null) {
+    if (inOpposition || (elapsed === 0 && status === 'investiture') || !isRecord(coalition)) return false;
+    const entries = Object.entries(coalition);
+    if (!entries.length || entries.length >= portfolioIds.length || entries.some(([portfolio, party]) =>
+      !Object.hasOwn(PORTFOLIOS, portfolio) || typeof party !== 'string' || !Object.hasOwn(COALITION_PORTFOLIOS, party) ||
+      cabinet.ministers[portfolio]?.profile !== 'loyal')) return false;
+  }
   return portfolioIds.every(id => {
     const minister = cabinet.ministers[id];
     return isRecord(minister) && validProfile(minister.profile) && validTurn(minister.since, elapsed) &&

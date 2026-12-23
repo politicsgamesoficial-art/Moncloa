@@ -284,17 +284,21 @@ function ministerSelect(id, profile, label) {
 
 function coalitionCabinetNote(coalition, chamber = getParliament(state)) {
   if (!coalition) return '';
-  const partner = chamber.find(party => party.id === coalition.partyId);
-  return `<p class="coalition-cabinet-note"><strong>${esc(partner.name)}</strong> exige <strong>${esc(PORTFOLIOS[coalition.portfolio].label)}</strong>. El socio elige al titular y controla esa cartera.</p>`;
+  const concessions = chamber.flatMap(party => {
+    const portfolios = Object.keys(coalition).filter(id => coalition[id] === party.id);
+    return portfolios.length ? [`<li><strong>${esc(party.name)}</strong> · ${party.seats} escaños: ${portfolios.map(id => esc(PORTFOLIOS[id].label)).join(', ')}.</li>`] : [];
+  });
+  return `<div class="coalition-cabinet-note"><p><strong>Reparto del gabinete.</strong> Los socios con voto afirmativo reciben carteras según sus escaños y si su voto es decisivo. Cada socio nombra a sus titulares; tú eliges los de tu partido.</p><ul>${concessions.join('')}</ul></div>`;
 }
 
-function cabinetFields(ministers, coalition) {
+function cabinetFields(ministers, coalition, draft) {
   return `<p class="cabinet-note">Si no cambias un perfil, se mantiene la gestión prevista. En un año sin otro escándalo, cada mediático añade ${number(MEDIA_LEAK_CHANCE * 100)} puntos de probabilidad de filtración.</p>
     <div class="cabinet-grid">${Object.entries(PORTFOLIOS).map(([id, { label, scope }]) => {
       const current = ministers?.[id];
-      const profile = current?.profile ?? 'loyal';
+      const profile = draft?.[id] ?? current?.profile ?? 'loyal';
+      const owner = coalition?.[id];
       return `<div class="cabinet-ministry" data-portfolio="${id}"><h3>${esc(label)}</h3><p class="cabinet-note">${esc(scope)}</p>
-        ${coalition?.portfolio === id ? '<p><strong>Cartera cedida al socio</strong> · perfil fiel</p>' :
+        ${owner ? `<p><strong>Cartera de ${esc(PARTIES.find(party => party.id === owner).name)}</strong> · perfil fiel</p>` :
           `${ministerSelect(id, profile, `Perfil de ${label}`)}${current?.scandal ? `<p class="cabinet-alert">Titular salpicado: «${esc(current.scandal)}». Cambia de perfil para relevarlo.</p>` : ''}
           <div data-minister-preview aria-live="polite">${ministerPreview(id, profile)}</div>`}</div>`;
     }).join('')}</div>`;
@@ -315,16 +319,15 @@ function renderCabinet() {
   summary.textContent = compromised ? `Gabinete · ${compromised} ${compromised === 1 ? 'titular salpicado' : 'titulares salpicados'}` : 'Gabinete';
   if (!panel.open) return;
   const used = reshuffleTurn === state.elapsed;
-  const coalitionName = coalition ? getParliament(state).find(party => party.id === coalition.partyId).name : null;
   $('#cabinet-panel-details').innerHTML = `<p class="cabinet-note">Efectos por trimestre. El cese cuesta ${RESHUFFLE_COST} puntos de cohesión; puedes relevar a una persona por trimestre.${used ? ' Ya has remodelado este trimestre.' : ''} Cada mediático añade ${number(MEDIA_LEAK_CHANCE * 100)} puntos de probabilidad de filtración en un año sin otro escándalo.</p>
     <div class="cabinet-grid">${Object.entries(PORTFOLIOS).map(([id, { label, scope }]) => {
       const { profile, scandal } = ministers[id];
-      const locked = coalition?.portfolio === id;
+      const owner = coalition?.[id];
       return `<section class="cabinet-ministry" data-portfolio="${id}"><h3>${esc(label)}</h3><p class="cabinet-note">${esc(scope)}</p>
-        <p><strong>Titular:</strong> ${locked ? `Fiel de ${esc(coalitionName)} · cartera cedida` : esc(MINISTER_PROFILES[profile].label)}</p>
+        <p><strong>Titular:</strong> ${owner ? `Fiel de ${esc(PARTIES.find(party => party.id === owner).name)} · cartera cedida` : esc(MINISTER_PROFILES[profile].label)}</p>
         ${ministerPreview(id, profile)}
         ${scandal ? `<p class="cabinet-alert" role="status">Salpicado: «${esc(scandal)}». Mantener al titular resta ${number(SCANDAL_DRAG)} puntos de aprobación por trimestre.</p>` : ''}
-        ${locked || used ? '' : `${ministerSelect(id, profile, `Sustituto para ${label}`)}
+        ${owner || used ? '' : `${ministerSelect(id, profile, `Sustituto para ${label}`)}
           <button type="button" class="outline-button" data-action="reshuffle" data-current="${profile}" disabled>Cesar y nombrar</button>
           <div data-minister-preview aria-live="polite"></div>`}
         </section>`;
@@ -335,6 +338,10 @@ function renderOpeningInvestiture() {
   const chamber = getParliament(state);
   const { votes } = state.election;
   const { yes } = tallyInvestiture(chamber, votes);
+  const canGovern = yes >= LEGISLATIVE_MAJORITY;
+  const coalition = canGovern ? getCabinetDemand(state, chamber) : null;
+  const previous = $('#opening-cabinet');
+  const draft = previous ? chosenCabinet(previous) : undefined;
   const atLimit = Object.keys(votes).length === GAME_MODES.medium.partners;
   const offers = chamber.filter(party => party.id !== 'player' && party.seats > 0).map(party => {
     const joined = votes[party.id] === 'yes';
@@ -347,11 +354,11 @@ function renderOpeningInvestiture() {
   $('#decision-panel').innerHTML = `<section class="election-card investiture-card">
     <p class="eyebrow">MODO MEDIO · ANTES DEL PRIMER TRIMESTRE</p><h2 id="decision-title" tabindex="-1">Negocia la investidura inicial.</h2>
     <p>Tienes ${state.ownSeats} escaños propios. Pacta con uno o dos socios para reunir 176 votos. El acuerdo garantiza 176 apoyos iniciales para las cuentas, no una mayoría propia.</p>
-    ${coalitionCabinetNote(getCabinetDemand(state, chamber), chamber)}
     <p class="simulation-note">Los acuerdos de la partida son ficticios.</p>
     <div class="investiture-parties">${offers}</div>
     <p class="investiture-tally" role="status">${yes} síes de 176 necesarios${yes < 176 ? ` · faltan ${176 - yes}` : ' · mayoría alcanzada'}</p>
-    <button class="primary-button" data-action="opening-investiture" ${yes < 176 ? 'disabled' : ''}>Firmar el pacto y gobernar →</button></section>`;
+    ${canGovern ? `${coalitionCabinetNote(coalition, chamber)}<details id="opening-cabinet" class="cabinet-chooser" open><summary>Elige tus ministerios</summary>${cabinetFields(state.cabinet.ministers, coalition, draft)}</details>` : ''}
+    <button class="primary-button" data-action="opening-investiture" ${canGovern ? '' : 'disabled'}>Firmar el pacto y gobernar →</button></section>`;
 }
 
 function renderInvestiture() {
@@ -462,8 +469,8 @@ function renderDecision() {
     if (won) {
       const demand = getCabinetDemand(state);
       const ownMajority = election.seats >= LEGISLATIVE_MAJORITY;
-      $('#decision-panel [data-action="next-term"]').insertAdjacentHTML('beforebegin', `<details id="term-cabinet" class="cabinet-chooser"${ownMajority ? ' open' : ''}>
-        <summary>${ownMajority ? 'Mayoría propia · Elige todos los ministerios' : 'Elegir el gabinete del nuevo mandato'}</summary>${demand ? coalitionCabinetNote(demand) : ''}${cabinetFields(state.cabinet.ministers, demand)}</details>`);
+      $('#decision-panel [data-action="next-term"]').insertAdjacentHTML('beforebegin', `<details id="term-cabinet" class="cabinet-chooser" open>
+        <summary>${ownMajority ? 'Mayoría propia · Elige todos los ministerios' : 'Elige tus ministerios'}</summary>${coalitionCabinetNote(demand)}${cabinetFields(state.cabinet.ministers, demand)}</details>`);
     }
     return;
   }
@@ -698,7 +705,7 @@ function showView() {
   const configuring = setupMode !== null;
   $('#government-setup').hidden = !configuring;
   $('#setup-game-mode').hidden = setupMode !== 'new';
-  $('#setup-cabinet').hidden = setupMode !== 'new' || $('#game-mode').value === 'hard';
+  $('#setup-cabinet').hidden = setupMode !== 'new' || GAME_MODES[$('#game-mode').value].seats < LEGISLATIVE_MAJORITY;
   $('#new-button').hidden = configuring;
   $('.main-nav').hidden = configuring;
   $('.nav-caption').hidden = configuring;
@@ -748,9 +755,9 @@ function renderModeHint() {
   $('#game-mode-hint').textContent = `${mode.seats} escaños propios. ${mode.description}`;
   const cabinet = $('#setup-cabinet');
   const ownMajority = mode.seats >= LEGISLATIVE_MAJORITY;
-  cabinet.hidden = setupMode !== 'new' || opposition;
-  cabinet.open = ownMajority && !cabinet.hidden;
-  cabinet.querySelector('summary').textContent = ownMajority ? 'Mayoría propia · Elige todos los ministerios' : 'Elegir el gabinete';
+  cabinet.hidden = setupMode !== 'new' || !ownMajority;
+  cabinet.open = !cabinet.hidden;
+  cabinet.querySelector('summary').textContent = 'Mayoría propia · Elige todos los ministerios';
   $('#setup-title').textContent = opposition ? 'Forma tu partido' : 'Forma tu gobierno';
   $('label[for="president-name"]').textContent = opposition ? 'Nombre del líder o la líder del partido' : 'Nombre del presidente o presidenta';
 }
@@ -789,7 +796,7 @@ $('#setup-form').addEventListener('submit', event => {
   const starting = setupMode === 'new';
   let named;
   try {
-    const profiles = starting && $('#game-mode').value !== 'hard' ? chosenCabinet($('#setup-cabinet-fields')) : undefined;
+    const profiles = starting && !$('#setup-cabinet').hidden ? chosenCabinet($('#setup-cabinet-fields')) : undefined;
     named = nameGovernment(starting ? null : state, Object.fromEntries(new FormData(event.currentTarget)), profiles);
   } catch (error) {
     $('#setup-error').textContent = error.message;
@@ -963,7 +970,7 @@ $('#main').addEventListener('click', event => {
     $('#decision-title').focus({ preventScroll: true });
     if (matchMedia('(max-width: 720px)').matches) $('#decision-panel').scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
   } else if (button.dataset.action === 'opening-investiture') {
-    commitAction(resolveInvestiture(state), 'Pacto inicial aprobado. Ya puedes tomar tu primera decisión.');
+    commitAction(resolveInvestiture(state, chosenCabinet($('#opening-cabinet'))), 'Pacto inicial aprobado. Ya puedes tomar tu primera decisión.');
     $('#decision-title').focus({ preventScroll: true });
   } else if (button.dataset.action === 'investiture') {
     const result = resolveInvestiture(state);

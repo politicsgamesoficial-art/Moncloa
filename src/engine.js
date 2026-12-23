@@ -373,18 +373,52 @@ export function getParliament(state) {
   return allocateParliament(state.ownSeats, state.opposition?.weights);
 }
 
-export function getCabinetDemand(state, chamber) {
-  if (state.mode !== 'medium' || state.ownSeats >= 176 || !state.election?.votes) return null;
-  let partner;
-  for (const party of chamber ?? getParliament(state)) {
-    const vote = state.election.votes[party.id];
-    if (party.seats > (partner?.seats ?? 0) && (vote === 'yes' || vote === 'abstain') && party.id !== 'player') partner = party;
+export function getCabinetDemand(state, chamber = getParliament(state)) {
+  const votes = state.election?.votes;
+  if (state.ownSeats >= LEGISLATIVE_MAJORITY || !votes) return null;
+  const partners = chamber.filter(party => party.id !== 'player' && party.seats && votes[party.id] === 'yes')
+    .sort((a, b) => b.seats - a.seats);
+  if (!partners.length) return null;
+
+  const portfolios = Object.keys(PORTFOLIOS);
+  const { yes, no } = tallyInvestiture(chamber, votes);
+  const player = { seats: state.ownSeats, count: 1 };
+  let remaining = portfolios.length - 1;
+  const members = [player, ...partners.map(({ id, seats }) => {
+    // Si este socio votara no, ¿se perdería la investidura?
+    const otherYes = yes - seats;
+    const pivotal = otherYes < LEGISLATIVE_MAJORITY && (state.elapsed === 0 || otherYes <= no + seats);
+    const count = pivotal && remaining > 0 ? 1 : 0;
+    remaining -= count;
+    return { id, seats, count };
+  })];
+  // Sainte-Laguë: los escaños de cada socio se dividen por 2n+1 al asignarle n carteras.
+  for (; remaining > 0; remaining--) {
+    let best = player;
+    for (const member of members) {
+      if (member.seats * (2 * best.count + 1) > best.seats * (2 * member.count + 1)) best = member;
+    }
+    best.count++;
   }
-  return partner ? { partyId: partner.id, portfolio: COALITION_PORTFOLIOS[partner.id] } : null;
+
+  const coalition = {};
+  const ranked = members.slice(1).filter(member => member.count > 0);
+  for (const member of ranked) {
+    const preferred = COALITION_PORTFOLIOS[member.id];
+    if (!Object.hasOwn(coalition, preferred)) {
+      coalition[preferred] = member.id;
+      member.count--;
+    }
+  }
+  for (const { id, count } of ranked) {
+    for (let i = 0; i < count; i++) coalition[portfolios.find(portfolio => !Object.hasOwn(coalition, portfolio))] = id;
+  }
+  return ranked.length ? coalition : null;
 }
 
-function cabinetConcession({ partyId, portfolio }) {
-  return `El socio ${PARTIES.find(party => party.id === partyId).name} asume la cartera de ${PORTFOLIOS[portfolio].label}.`;
+function cabinetConcessions(coalition) {
+  return Object.entries(coalition ?? {}).map(([portfolio, partyId]) =>
+    `El socio ${PARTIES.find(party => party.id === partyId).name} asume la cartera de ${PORTFOLIOS[portfolio].label}.`);
 }
 
 export function reshuffleMinister(state, portfolio, profile) {
@@ -393,7 +427,7 @@ export function reshuffleMinister(state, portfolio, profile) {
     throw new Error('Elige una cartera y un perfil válidos.');
   }
   const { cabinet, elapsed } = state;
-  if (cabinet.coalition?.portfolio === portfolio) throw new Error('El socio de gobierno controla esta cartera.');
+  if (cabinet.coalition?.[portfolio]) throw new Error('El socio de gobierno controla esta cartera.');
   if (cabinet.reshuffleTurn === elapsed) throw new Error('Solo puedes cesar a un ministro por trimestre.');
   const incumbent = cabinet.ministers[portfolio];
   if (incumbent.profile === profile) throw new Error('Elige otro perfil para sustituir al titular.');
@@ -783,7 +817,7 @@ export function setInvestitureVote(state, partyId, vote) {
   return { ...state, election: { ...state.election, votes } };
 }
 
-export function resolveInvestiture(state) {
+export function resolveInvestiture(state, profiles) {
   if (state.status !== 'investiture') throw new Error('No hay una investidura pendiente.');
   if (state.elapsed === 0) {
     const { yes } = tallyInvestiture(getParliament(state), state.election.votes);
@@ -793,8 +827,8 @@ export function resolveInvestiture(state) {
     const coalition = getCabinetDemand(state);
     return {
       ...state, status: 'playing', election: null, stats, timeline: [{ ...state.timeline[0], stats }],
-      cabinet: formCabinet({ previous: state.cabinet, coalition }),
-      quarterNotes: [`Investidura inicial: ${yes} diputados la respaldan. El pacto compromete 176 apoyos para las cuentas.`, cabinetConcession(coalition)],
+      cabinet: formCabinet({ profiles, previous: state.cabinet, coalition }),
+      quarterNotes: [`Investidura inicial: ${yes} diputados la respaldan. El pacto compromete 176 apoyos para las cuentas.`, ...cabinetConcessions(coalition)],
     };
   }
   const chamber = getParliament(state);
@@ -840,7 +874,7 @@ export function nextTerm(state, profiles) {
   const starts = state.termStarts ?? (state.earlyElection
     ? Array.from({ length: state.term }, (_, index) => index * TERMS) : null);
   return { ...state, seed, deck, stats, timeline, cabinet, inOpposition, term: state.term + 1, turn: 0, status: 'playing',
-    election: null, reformUsed: false, quarterNotes: coalition ? [cabinetConcession(coalition)] : [],
+    election: null, reformUsed: false, quarterNotes: cabinetConcessions(coalition),
     ...(starts && { termStarts: [...starts, state.elapsed] }),
     ...(state.earlyElection && { earlyElection: null }) };
 }
@@ -1138,7 +1172,15 @@ function readGame(raw) {
   if (state.inOpposition === undefined) state.inOpposition = false;
   if (typeof state.inOpposition !== 'boolean' || (state.inOpposition && state.mode !== 'hard')) return null;
   if (state.cabinet === undefined) state.cabinet = formCabinet();
-  if (!validCabinet(state.cabinet, state.elapsed, state.mode, state.status)) return null;
+  const savedCoalition = state.cabinet?.coalition;
+  if (savedCoalition && state.term === 1 && state.mode !== 'medium') return null;
+  if (record(savedCoalition) && Object.hasOwn(savedCoalition, 'partyId')) {
+    const { partyId, portfolio } = savedCoalition;
+    if (typeof partyId !== 'string' || typeof portfolio !== 'string' || !Object.hasOwn(COALITION_PORTFOLIOS, partyId) ||
+        COALITION_PORTFOLIOS[partyId] !== portfolio || Object.keys(savedCoalition).length !== 2) return null;
+    state.cabinet.coalition = { [portfolio]: partyId };
+  }
+  if (!validCabinet(state.cabinet, state.elapsed, state.inOpposition, state.status)) return null;
   if (!Array.isArray(state.history) || state.history.length !== state.elapsed || !state.history.every(validHistory)) return null;
   if (!Array.isArray(state.timeline) || state.timeline.length !== state.elapsed + 1 || !state.timeline.every((item, index) => record(item) && item.turn === index && validStats(item.stats) && (item.groups === undefined || validGroups(item.groups)))) return null;
   if (!validOpposition(state.opposition, completedLegislatures(state)) || !validSectors(state) ||
