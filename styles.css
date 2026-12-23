@@ -73,8 +73,9 @@ dialog{background:var(--panel);color:var(--text);border:1px solid #46515a;border
 .sector-item small.good{color:var(--green)}
 .sector-item small.bad{color:#f3a295}
 .structural-panel{grid-column:1/-1}
-.proposal-matches{display:inline-flex;gap:6px;vertical-align:middle;margin-inline:6px}
-.proposal-dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--party-color);box-shadow:0 0 0 1px var(--border)}
+.proposal-matches{display:inline-flex;flex-wrap:wrap;gap:6px;vertical-align:middle;margin-block:4px}
+.proposal-dot{display:inline-block;width:10px;height:10px;border:2px solid var(--party-color);border-radius:50%;background:var(--party-color)}
+.proposal-dot.proposal-rejects{background:transparent}
 .reference-table{border-collapse:collapse;width:100%;margin:8px 0;font-size:12px}
 .reference-table th,.reference-table td{border-bottom:1px solid var(--border);padding:6px 4px;text-align:left;overflow-wrap:anywhere}
 .reference-table td{text-align:right;font-variant-numeric:tabular-nums}

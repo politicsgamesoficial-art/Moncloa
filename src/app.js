@@ -4,7 +4,7 @@ import { callEarlyElection, canCallEarlyElection, completedLegislatures, EARLY_E
 import { DECISIONS, GAME_MODES, METRICS, REFORMS } from './content.js';
 import { authorizeCovertCampaign, covertCampaignOffer } from './engine.js';
 import { nameGovernment, getDecision, getParliament, decide, passReform, nextTerm, electionForecast, loadGame, growthImpact, getInvestiturePlan, setInvestitureVote, resolveInvestiture, foreignOutlook, gridRisk } from './engine.js';
-import { tallyInvestiture, investitureOffer, investitureFits, ELECTION_REFERENCE, ELECTION_ISSUES, BUDGET_SECTORS, PARTY_LOGOS, PLAYER_COLOR, PARTIES, proposalSupportFor } from './politics.js';
+import { tallyInvestiture, investitureOffer, investitureFits, ELECTION_REFERENCE, ELECTION_ISSUES, BUDGET_SECTORS, PARTY_LOGOS, PLAYER_COLOR, PARTIES, proposalSupportFor, proposalStances } from './politics.js';
 import { mapSvg, mapLegend, LOCATIONS } from './geography.js';
 import { budgetChart, debtChart, hemicycle, governmentMap, historicalChart } from './charts.js';
 import { HOUSEHOLDS, HOUSEHOLD_REFERENCE, SECTORS, START_YEAR, MODEL_INFLATION, demographicOutlook, priceLevel, sectorBaselines } from './economy.js';
@@ -386,8 +386,11 @@ function renderInvestiture() {
     <button class="primary-button" data-action="investiture">Celebrar la investidura →</button>${governmentMap(state, state.term)}</section>`;
 }
 
-function supportMarks(matches) {
-  return matches.length ? `<span class="proposal-matches">${matches.map(party => `<span role="img" class="proposal-dot" style="--party-color:${party.color}" title="${esc(party.title)}" aria-label="Coincidencia documentada: ${esc(party.name)}"></span>`).join('')}</span>` : '';
+function stanceMarks(stances) {
+  return stances.length ? `<span class="proposal-matches">${stances.map(({ name, color, supports }) => {
+    const label = `${name}: ${supports ? 'apoya' : 'rechaza'}`;
+    return `<span role="img" class="proposal-dot${supports ? '' : ' proposal-rejects'}" style="--party-color:${color}" title="${esc(label)}" aria-label="${esc(label)}"></span>`;
+  }).join('')}</span>` : '';
 }
 
 function previewPolicy(policy, start) {
@@ -447,9 +450,9 @@ function renderDecision() {
   const lastResult = last ? `<div class="last-resolution"><p class="eyebrow">${last.ballot ? 'VOTACIÓN · TRIMESTRE ANTERIOR' : 'MEDIDA FIRMADA · TRIMESTRE ANTERIOR'}</p>${last.ballot ? ballotOutcome(last) : `<strong>${esc(last.choice)}</strong>`}<details><summary>Consultar sus consecuencias</summary><div class="effect-chips">${effectChips(last.changes)}</div>${last.events.length ? `<ul>${last.events.map(event => `<li>${esc(event)}</li>`).join('')}</ul>` : '<p>La economía ha evolucionado durante el trimestre.</p>'}</details></div>` : '';
   const chamber = getParliament(state);
   const ballot = decision.ballot;
-  const listedOptions = ballot ? decision.options : decision.proposedOptions ?? decision.options;
-  const matches = listedOptions.map(item => proposalSupportFor(chamber, item.id));
-  const selectedMatches = option ? matches[listedOptions.indexOf(option)] : [];
+  const listedOptions = decision.proposedOptions ?? decision.options;
+  const stances = proposalStances(chamber, decision, ballot);
+  const selectedMatches = option ? proposalSupportFor(chamber, option.id) : [];
   const seats = state.stats.seats;
   const noVote = decision.proposedOptions ? 'Sin recuento' : 'Sin votación';
   const optionCards = listedOptions.map((item, index) => {
@@ -459,7 +462,7 @@ function renderDecision() {
     const badge = ballot ? `<span class="vote-badge ${total >= LEGISLATIVE_MAJORITY ? 'vote-ready' : 'vote-short'}">${total}/${LEGISLATIVE_MAJORITY} votos</span>` : item.requiresMajority ? supportBadge(seats) : `<span class="vote-badge no-vote">${noVote}</span>`;
     return `<button class="option${chosen ? ' selected' : ''}" data-option="${item.id}" aria-pressed="${chosen}"${blocked ? ' disabled' : ''}>
       <span class="option-letter" aria-hidden="true">${String.fromCharCode(65 + index)}</span>
-      <span class="option-content"><span class="option-status">${badge}${chosen ? '<span class="selection-check" aria-hidden="true">✓</span>' : ''}</span><strong>${esc(item.label)}</strong>${supportMarks(matches[index])}<small class="option-ideology">${esc(item.ideology.label)}</small><small>${esc(item.description)}</small><small><strong>Ventaja:</strong> ${esc(item.advantage)}</small><small><strong>Desventaja:</strong> ${esc(item.disadvantage)}</small></span></button>`;
+      <span class="option-content"><span class="option-status">${badge}${chosen ? '<span class="selection-check" aria-hidden="true">✓</span>' : ''}</span><strong>${esc(item.label)}</strong>${stanceMarks(stances[item.id])}<small class="option-ideology">${esc(item.ideology.label)}</small><small>${esc(item.description)}</small><small><strong>Ventaja:</strong> ${esc(item.advantage)}</small><small><strong>Desventaja:</strong> ${esc(item.disadvantage)}</small></span></button>`;
   }).join('');
   const deadline = electionDeadline(state);
   const toVictory = state.elapsed + 1 === VICTORY_QUARTERS;
@@ -470,7 +473,7 @@ function renderDecision() {
     <div class="decision-body"><h2 id="decision-title" tabindex="-1">${esc(decision.title)}</h2><p class="decision-brief">${esc(decision.brief)}</p><p class="decision-context">${esc(decision.context)}</p>
     <p class="decision-question">${ballot ? '¿QUÉ PROPUESTA APOYARÁ TU PARTIDO?' : '¿QUÉ CAMINO TOMARÁ TU GOBIERNO?'}</p>
     ${ballot ? `<div class="ballot-panel"><p><strong>Gobierno rival:</strong> ${ballot.government.map(id => esc(chamber.find(party => party.id === id)?.name ?? id)).join(' · ')}</p><p>Votos simulados de los demás partidos antes de tu voto:</p><ul>${ballot.votes.map(vote => `<li><span><span class="legend-dot" style="background:${esc(vote.color)}"></span>${esc(vote.name)} · ${vote.seats} escaños</span><strong>${esc(listedOptions.find(item => item.id === vote.optionId)?.label ?? vote.optionId)}</strong></li>`).join('')}</ul><p>Los totales a la derecha incluyen tus ${state.ownSeats} escaños solo en la opción seleccionada. Se necesitan ${LEGISLATIVE_MAJORITY} votos para aprobar una propuesta.</p></div>` : !decision.proposedOptions ? '<p class="decision-context"><strong>«Sin votación»:</strong> puedes firmar estas decisiones sin que el Congreso las apruebe.</p>' : ''}
-    ${matches.some(list => list.length) ? '<p class="chart-description">Los puntos señalan propuestas similares documentadas entre los seis partidos reales con más escaños. No representan votos en tu partida.</p>' : ''}
+    <p class="chart-description">Posturas simuladas de los partidos con escaños: punto lleno = apoya; punto vacío = rechaza y prefiere otra opción. No son posturas reales.</p>
     <div class="options" role="group" aria-label="${ballot ? 'Opciones de voto' : 'Opciones de gobierno'}">${optionCards}</div></div>
     <div class="decision-footer"><p class="preview-label">${option ? ballot ? 'Efectos de esta propuesta si resulta aprobada · antes de otros acontecimientos' : 'Al firmar y en los próximos trimestres · antes de otros acontecimientos' : 'Selecciona una medida para conocer sus efectos'}</p>
     ${option ? `${previewPolicy(option, state.elapsed + 1)}
