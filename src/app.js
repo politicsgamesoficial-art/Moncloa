@@ -386,11 +386,33 @@ function renderInvestiture() {
     <button class="primary-button" data-action="investiture">Celebrar la investidura →</button>${governmentMap(state, state.term)}</section>`;
 }
 
-function stanceMarks(stances) {
-  return stances.length ? `<span class="proposal-matches">${stances.map(({ name, color, supports }) => {
+function stanceMarks(stances, optionId) {
+  const panel = `stance-${optionId}`;
+  return stances.length ? `<div class="proposal-matches" role="group" aria-label="Posturas de los partidos">${stances.map(({ id, name, color, optionId: preferred, supports }) => {
     const label = `${name}: ${supports ? 'apoya' : 'rechaza'}`;
-    return `<span role="img" class="proposal-dot${supports ? '' : ' proposal-rejects'}" style="--party-color:${color}" title="${esc(label)}" aria-label="${esc(label)}"></span>`;
-  }).join('')}</span>` : '';
+    return `<button type="button" class="proposal-trigger" data-party-stance="${id}" data-preferred="${preferred}" aria-controls="${panel}" aria-expanded="false" title="${esc(label)}" aria-label="${esc(label)}"><span aria-hidden="true" class="proposal-dot${supports ? '' : ' proposal-rejects'}" style="--party-color:${color}"></span></button>`;
+  }).join('')}</div><div class="proposal-detail" id="${panel}" hidden></div>` : '';
+}
+
+function togglePartyStance(button) {
+  const wrap = button.closest('.option-wrap');
+  const panel = document.getElementById(button.getAttribute('aria-controls'));
+  const announcement = $('#party-stance-announcement');
+  const current = wrap.querySelector('[data-party-stance][aria-expanded="true"]');
+  current?.setAttribute('aria-expanded', 'false');
+  if (current === button) {
+    panel.hidden = true;
+    announcement.textContent = '';
+    return;
+  }
+  const decision = getDecision(state);
+  const preferred = (decision.proposedOptions ?? decision.options).find(item => item.id === button.dataset.preferred);
+  const party = PARTIES.find(item => item.id === button.dataset.partyStance);
+  const supports = wrap.querySelector('[data-option]').dataset.option === preferred.id;
+  panel.innerHTML = `<strong>${esc(party.name)}</strong> · ${supports ? 'Apoya esta opción: es la que mejor encaja con su posición simulada en esta decisión.' : `Rechaza esta opción. Su alternativa preferida en la simulación es «${esc(preferred.label)}».`}`;
+  button.setAttribute('aria-expanded', 'true');
+  panel.hidden = false;
+  announcement.textContent = panel.textContent;
 }
 
 function previewPolicy(policy, start) {
@@ -460,9 +482,10 @@ function renderDecision() {
     const blocked = !ballot && item.requiresMajority && seats < LEGISLATIVE_MAJORITY;
     const total = ballot ? (ballot.support[item.id] ?? 0) + (chosen ? state.ownSeats : 0) : 0;
     const badge = ballot ? `<span class="vote-badge ${total >= LEGISLATIVE_MAJORITY ? 'vote-ready' : 'vote-short'}">${total}/${LEGISLATIVE_MAJORITY} votos</span>` : item.requiresMajority ? supportBadge(seats) : `<span class="vote-badge no-vote">${noVote}</span>`;
-    return `<button class="option${chosen ? ' selected' : ''}" data-option="${item.id}" aria-pressed="${chosen}"${blocked ? ' disabled' : ''}>
+    return `<div class="option-wrap"><button class="option${chosen ? ' selected' : ''}" data-option="${item.id}" aria-pressed="${chosen}"${blocked ? ' disabled' : ''}>
       <span class="option-letter" aria-hidden="true">${String.fromCharCode(65 + index)}</span>
-      <span class="option-content"><span class="option-status">${badge}${chosen ? '<span class="selection-check" aria-hidden="true">✓</span>' : ''}</span><strong>${esc(item.label)}</strong>${stanceMarks(stances[item.id])}<small class="option-ideology">${esc(item.ideology.label)}</small><small>${esc(item.description)}</small><small><strong>Ventaja:</strong> ${esc(item.advantage)}</small><small><strong>Desventaja:</strong> ${esc(item.disadvantage)}</small></span></button>`;
+      <span class="option-content"><span class="option-status">${badge}${chosen ? '<span class="selection-check" aria-hidden="true">✓</span>' : ''}</span><strong>${esc(item.label)}</strong><small class="option-ideology">${esc(item.ideology.label)}</small><small>${esc(item.description)}</small><small><strong>Ventaja:</strong> ${esc(item.advantage)}</small><small><strong>Desventaja:</strong> ${esc(item.disadvantage)}</small></span></button>
+      ${stanceMarks(stances[item.id], item.id)}</div>`;
   }).join('');
   const deadline = electionDeadline(state);
   const toVictory = state.elapsed + 1 === VICTORY_QUARTERS;
@@ -473,8 +496,9 @@ function renderDecision() {
     <div class="decision-body"><h2 id="decision-title" tabindex="-1">${esc(decision.title)}</h2><p class="decision-brief">${esc(decision.brief)}</p><p class="decision-context">${esc(decision.context)}</p>
     <p class="decision-question">${ballot ? '¿QUÉ PROPUESTA APOYARÁ TU PARTIDO?' : '¿QUÉ CAMINO TOMARÁ TU GOBIERNO?'}</p>
     ${ballot ? `<div class="ballot-panel"><p><strong>Gobierno rival:</strong> ${ballot.government.map(id => esc(chamber.find(party => party.id === id)?.name ?? id)).join(' · ')}</p><p>Votos simulados de los demás partidos antes de tu voto:</p><ul>${ballot.votes.map(vote => `<li><span><span class="legend-dot" style="background:${esc(vote.color)}"></span>${esc(vote.name)} · ${vote.seats} escaños</span><strong>${esc(listedOptions.find(item => item.id === vote.optionId)?.label ?? vote.optionId)}</strong></li>`).join('')}</ul><p>Los totales a la derecha incluyen tus ${state.ownSeats} escaños solo en la opción seleccionada. Se necesitan ${LEGISLATIVE_MAJORITY} votos para aprobar una propuesta.</p></div>` : !decision.proposedOptions ? '<p class="decision-context"><strong>«Sin votación»:</strong> puedes firmar estas decisiones sin que el Congreso las apruebe.</p>' : ''}
-    <p class="chart-description">Posturas simuladas de los partidos con escaños: punto lleno = apoya; punto vacío = rechaza y prefiere otra opción. No son posturas reales.</p>
-    <div class="options" role="group" aria-label="${ballot ? 'Opciones de voto' : 'Opciones de gobierno'}">${optionCards}</div></div>
+    <p class="chart-description">Pulsa un punto para leer la postura simulada de ese partido: lleno = apoya; vacío = rechaza. No son posturas reales.</p>
+    <div class="options" role="group" aria-label="${ballot ? 'Opciones de voto' : 'Opciones de gobierno'}">${optionCards}</div>
+    <p id="party-stance-announcement" class="sr-only" aria-live="polite" aria-atomic="true"></p></div>
     <div class="decision-footer"><p class="preview-label">${option ? ballot ? 'Efectos de esta propuesta si resulta aprobada · antes de otros acontecimientos' : 'Al firmar y en los próximos trimestres · antes de otros acontecimientos' : 'Selecciona una medida para conocer sus efectos'}</p>
     ${option ? `${previewPolicy(option, state.elapsed + 1)}
       ${option.budget ? `<p class="delayed-note">Prioridades del presupuesto: ${Object.entries(option.budget).map(([key, value]) => `${esc(BUDGET_SECTORS[key].label)} ${value > 0 ? 'gana' : 'cede'} peso relativo`).join(' · ')}.</p>` : ''}
@@ -894,6 +918,8 @@ $('#main').addEventListener('click', event => {
   if (!button || button.disabled) return;
   if (button.dataset.explain) {
     openMetric(button.dataset.explain);
+  } else if (button.dataset.partyStance) {
+    togglePartyStance(button);
   } else if (button.dataset.option) {
     selected = button.dataset.option;
     renderDecision();
